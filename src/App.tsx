@@ -19,9 +19,7 @@ import type {
   Submission,
   Withdrawal,
   AuditLog,
-  ApiLog,
-  StreakConfig,
-  ChallengeConfig
+  ApiLog
 } from './types/admin';
 
 // Import Mock Data
@@ -31,9 +29,7 @@ import {
   initialSubmissions,
   initialWithdrawals,
   initialAuditLogs,
-  initialApiLogs,
-  initialStreakConfigs,
-  initialChallenges
+  initialApiLogs
 } from './data/mockData';
 
 // Import Sub Pages
@@ -137,8 +133,6 @@ export default function App() {
   const [withdrawals] = useState<Withdrawal[]>(initialWithdrawals);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>(initialAuditLogs);
   const [apiLogs] = useState<ApiLog[]>(initialApiLogs);
-  const [streakConfigs, setStreakConfigs] = useState<StreakConfig[]>(initialStreakConfigs);
-  const [challenges, setChallenges] = useState<ChallengeConfig[]>(initialChallenges);
 
   // ==========================================
   // Global Handlers
@@ -479,10 +473,6 @@ export default function App() {
 
           {activeTab === 'Bonuses' && (
             <Bonuses
-              streakConfigs={streakConfigs}
-              challenges={challenges}
-              onUpdateStreakConfigs={setStreakConfigs}
-              onUpdateChallenges={setChallenges}
               onAddAuditLog={handleAddAuditLog}
             />
           )}

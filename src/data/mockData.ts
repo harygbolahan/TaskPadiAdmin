@@ -4,9 +4,7 @@ import type {
   Submission,
   Withdrawal,
   AuditLog,
-  ApiLog,
-  StreakConfig,
-  ChallengeConfig
+  ApiLog
 } from '../types/admin';
 
 export const initialWorkers: Worker[] = [
@@ -267,19 +265,4 @@ export const initialApiLogs: ApiLog[] = [
   { id: 'REQ-102', method: 'GET', url: '/api/v1/workers/profile', statusCode: 200, latencyMs: 18, clientIp: '102.89.23.45', timestamp: '2026-07-19T02:30:00Z' },
   { id: 'REQ-940', method: 'POST', url: '/api/v1/tasks/submissions', statusCode: 200, latencyMs: 45, clientIp: '197.210.64.12', timestamp: '2026-07-19T02:35:00Z' },
   { id: 'REQ-384', method: 'POST', url: '/api/v1/withdrawals/request', statusCode: 200, latencyMs: 120, clientIp: '102.89.44.12', timestamp: '2026-07-19T01:00:00Z' }
-];
-
-export const initialStreakConfigs: StreakConfig[] = [
-  { dayNumber: 1, multiplier: 1.0, xpBonus: 10, cashBonus: 0 },
-  { dayNumber: 2, multiplier: 1.1, xpBonus: 20, cashBonus: 0 },
-  { dayNumber: 3, multiplier: 1.2, xpBonus: 30, cashBonus: 0 },
-  { dayNumber: 4, multiplier: 1.3, xpBonus: 40, cashBonus: 0 },
-  { dayNumber: 5, multiplier: 1.4, xpBonus: 50, cashBonus: 50 },
-  { dayNumber: 6, multiplier: 1.5, xpBonus: 60, cashBonus: 100 },
-  { dayNumber: 7, multiplier: 2.0, xpBonus: 100, cashBonus: 250 }
-];
-
-export const initialChallenges: ChallengeConfig[] = [
-  { id: 'CHL-101', title: 'Complete 10 Instagram Follow tasks today', targetCount: 10, rewardCash: 250, rewardXp: 100, isActive: true },
-  { id: 'CHL-902', title: 'Submit 3 Manual verification reviews', targetCount: 3, rewardCash: 150, rewardXp: 50, isActive: true }
 ];

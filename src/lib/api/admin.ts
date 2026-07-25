@@ -69,4 +69,8 @@ function deactivate(uuid: string): Promise<{ uuid: string; status: AdminStatus }
   return apiRequest<{ uuid: string; status: AdminStatus }>(`/admin/admins/${uuid}/deactivate`, { method: "POST" })
 }
 
-export const adminApi = { list, invite, roleMatrix, assignRole, deactivate }
+function updateRolePermissions(role: string, permissions: string[]): Promise<RoleMatrixEntry> {
+  return apiRequest<RoleMatrixEntry>(`/admin/admins/roles/${role}/permissions`, { method: "PUT", body: { permissions } })
+}
+
+export const adminApi = { list, invite, roleMatrix, assignRole, deactivate, updateRolePermissions }

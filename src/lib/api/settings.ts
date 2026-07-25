@@ -9,7 +9,7 @@ export interface KillSwitch {
   updated_at: string | null
 }
 
-export type SettingValue = boolean | number | string
+export type SettingValue = boolean | number | string | number[]
 
 export interface SettingEntry {
   key: string
@@ -28,18 +28,22 @@ function getReferralCommissionSettings(): Promise<SettingEntry[]> {
   return apiRequest<SettingEntry[]>("/admin/settings/referral-commission")
 }
 
+function getRewardsConfig(): Promise<SettingEntry[]> {
+  return apiRequest<SettingEntry[]>("/admin/settings/reward-config")
+}
+
 function updateSetting(key: string, value: boolean, expectedUpdatedAt?: string | null): Promise<KillSwitch>
 function updateSetting(
   key: string,
   value: SettingValue,
   expectedUpdatedAt: string | null | undefined,
-  valueType: "boolean" | "integer" | "string"
+  valueType: "boolean" | "integer" | "string" | "array"
 ): Promise<SettingEntry>
 function updateSetting(
   key: string,
   value: SettingValue,
   expectedUpdatedAt?: string | null,
-  valueType: "boolean" | "integer" | "string" = "boolean"
+  valueType: "boolean" | "integer" | "string" | "array" = "boolean"
 ): Promise<KillSwitch | SettingEntry> {
   return apiRequest<KillSwitch | SettingEntry>(`/admin/settings/${key}`, {
     method: "PUT",
@@ -54,5 +58,6 @@ function updateSetting(
 export const settingsApi = {
   getKillSwitches,
   getReferralCommissionSettings,
+  getRewardsConfig,
   updateSetting,
 }

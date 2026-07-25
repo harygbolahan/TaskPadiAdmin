@@ -127,19 +127,3 @@ export interface ApiLog {
   timestamp: string;
 }
 
-export interface StreakConfig {
-  dayNumber: number;
-  multiplier: number;
-  xpBonus: number;
-  cashBonus: number;
-}
-
-export interface ChallengeConfig {
-  id: string;
-  title: string;
-  targetCount: number;
-  rewardCash: number;
-  rewardXp: number;
-  isActive: boolean;
-}
-
