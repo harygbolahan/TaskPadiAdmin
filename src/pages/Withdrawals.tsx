@@ -1,7 +1,8 @@
-import { Fragment, useEffect, useState, type FormEvent } from 'react';
+import { Fragment, useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
   Loader2,
   Check,
+  CheckCheck,
   X,
   RotateCcw,
   AlertTriangle,
@@ -84,6 +85,15 @@ export default function Withdrawals({ onAddAuditLog }: WithdrawalsProps) {
   const [busyUuid, setBusyUuid] = useState<string | null>(null);
   const [rowError, setRowError] = useState<{ uuid: string; message: string } | null>(null);
 
+  // Approve confirmation (single)
+  const [confirmApproveUuid, setConfirmApproveUuid] = useState<string | null>(null);
+
+  // Bulk approve
+  const [selectedUuids, setSelectedUuids] = useState<Set<string>>(new Set());
+  const [bulkConfirmOpen, setBulkConfirmOpen] = useState(false);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkResult, setBulkResult] = useState<{ approvedCount: number; failed: { uuid: string; error: string }[] } | null>(null);
+
   // Reject / Abandon reason prompt
   const [promptUuid, setPromptUuid] = useState<string | null>(null);
   const [promptKind, setPromptKind] = useState<'Reject' | 'Abandon' | null>(null);
@@ -109,6 +119,7 @@ export default function Withdrawals({ onAddAuditLog }: WithdrawalsProps) {
     async function load() {
       setLoading(true);
       setError('');
+      setSelectedUuids(new Set());
       try {
         const result = await withdrawalApi.list({
           status: statusFilter,
@@ -128,6 +139,29 @@ export default function Withdrawals({ onAddAuditLog }: WithdrawalsProps) {
     }
     void load();
     return () => { cancelled = true; };
+  }, [statusFilter, slaOnly, page]);
+
+  // Deliberately not shared with the load effect above: calling this from
+  // inside a useEffect trips react-hooks/set-state-in-effect, so it's only
+  // ever invoked from the bulk-approve handler (a plain event callback).
+  const refreshWithdrawals = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    setSelectedUuids(new Set());
+    try {
+      const result = await withdrawalApi.list({
+        status: statusFilter,
+        sla_age_hours_min: slaOnly ? 24 : undefined,
+        page,
+        per_page: perPage,
+      });
+      setWithdrawals(result.data);
+      setPageInfo(result.pageInfo);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setLoading(false);
+    }
   }, [statusFilter, slaOnly, page]);
 
   useEffect(() => {
@@ -190,6 +224,56 @@ export default function Withdrawals({ onAddAuditLog }: WithdrawalsProps) {
       setRowError({ uuid, message: errorMessage(err) });
     } finally {
       setBusyUuid(null);
+    }
+  }
+
+  async function confirmApprove() {
+    if (!confirmApproveUuid) return;
+    const uuid = confirmApproveUuid;
+    setConfirmApproveUuid(null);
+    await handleApprove(uuid);
+  }
+
+  function toggleSelected(uuid: string) {
+    setSelectedUuids(prev => {
+      const next = new Set(prev);
+      if (next.has(uuid)) next.delete(uuid); else next.add(uuid);
+      return next;
+    });
+  }
+
+  const pendingUuidsOnPage = withdrawals.filter(w => w.status === 'PENDING_REVIEW').map(w => w.uuid);
+  const allPendingSelected = pendingUuidsOnPage.length > 0 && pendingUuidsOnPage.every(u => selectedUuids.has(u));
+
+  function toggleSelectAllPending() {
+    setSelectedUuids(allPendingSelected ? new Set() : new Set(pendingUuidsOnPage));
+  }
+
+  async function handleBulkApprove() {
+    setBulkBusy(true);
+    try {
+      const { results } = await withdrawalApi.bulkApprove(Array.from(selectedUuids));
+      const approvedCount = results.filter(r => r.status === 'approved').length;
+      const failed = results
+        .filter(r => r.status === 'failed')
+        .map(r => ({ uuid: r.uuid, error: r.error ?? 'Unknown error' }));
+
+      setBulkResult({ approvedCount, failed });
+      onAddAuditLog({
+        id: `AUD-${Math.floor(1000 + Math.random() * 9000)}`,
+        action: 'Bulk Approve Withdrawals',
+        details: `Approved ${approvedCount} of ${results.length} selected withdrawals.${failed.length ? ` ${failed.length} failed.` : ''}`,
+        adminName: 'Super Admin',
+        timestamp: new Date().toISOString(),
+        status: failed.length ? 'Warning' : 'Success'
+      });
+      setBulkConfirmOpen(false);
+      await refreshWithdrawals();
+    } catch (err) {
+      setError(errorMessage(err));
+      setBulkConfirmOpen(false);
+    } finally {
+      setBulkBusy(false);
     }
   }
 
@@ -340,15 +424,51 @@ export default function Withdrawals({ onAddAuditLog }: WithdrawalsProps) {
               <input type="checkbox" checked={slaOnly} onChange={(e) => { setSlaOnly(e.target.checked); setPage(1); }} className="rounded size-4" />
               SLA breached (24h+)
             </label>
+            {selectedUuids.size > 0 && (
+              <button
+                onClick={() => setBulkConfirmOpen(true)}
+                className="ml-auto flex items-center gap-1.5 bg-primary hover:bg-primary/90 text-primary-foreground text-sm font-bold px-3 py-1.5 rounded-xl shadow-sm cursor-pointer shrink-0"
+              >
+                <CheckCheck className="size-4" /> Approve Selected ({selectedUuids.size})
+              </button>
+            )}
           </div>
 
           {error && <div className="text-sm text-rose-500 font-semibold">{error}</div>}
+
+          {bulkResult && (
+            <div className={`text-sm font-semibold rounded-xl p-3 ${bulkResult.failed.length ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/30 dark:text-amber-400' : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400'}`}>
+              <div className="flex items-center justify-between gap-3">
+                <span>
+                  Approved {bulkResult.approvedCount} withdrawal{bulkResult.approvedCount === 1 ? '' : 's'}.
+                  {bulkResult.failed.length > 0 && ` ${bulkResult.failed.length} failed.`}
+                </span>
+                <button onClick={() => setBulkResult(null)} className="text-xs underline shrink-0 cursor-pointer">Dismiss</button>
+              </div>
+              {bulkResult.failed.length > 0 && (
+                <ul className="mt-1.5 space-y-0.5 text-xs font-medium">
+                  {bulkResult.failed.map(f => <li key={f.uuid}>{f.uuid.slice(0, 8)}… — {f.error}</li>)}
+                </ul>
+              )}
+            </div>
+          )}
 
           <div className="bg-card rounded-2xl shadow-sm overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="bg-muted/40 border-none text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                    <th className="p-4 w-10">
+                      {pendingUuidsOnPage.length > 0 && (
+                        <input
+                          type="checkbox"
+                          checked={allPendingSelected}
+                          onChange={toggleSelectAllPending}
+                          className="rounded size-4 cursor-pointer"
+                          title="Select all pending on this page"
+                        />
+                      )}
+                    </th>
                     <th className="p-4">Worker</th>
                     <th className="p-4">Settlement Bank</th>
                     <th className="p-4 text-right">Requested</th>
@@ -361,13 +481,23 @@ export default function Withdrawals({ onAddAuditLog }: WithdrawalsProps) {
                 </thead>
                 <tbody className="divide-y divide-border text-sm">
                   {loading ? (
-                    <tr><td colSpan={8} className="p-8 text-center"><Loader2 className="size-5 animate-spin text-primary mx-auto" /></td></tr>
+                    <tr><td colSpan={9} className="p-8 text-center"><Loader2 className="size-5 animate-spin text-primary mx-auto" /></td></tr>
                   ) : withdrawals.length === 0 ? (
-                    <tr><td colSpan={8} className="p-8 text-center text-sm text-muted-foreground">No withdrawals found matching current filters.</td></tr>
+                    <tr><td colSpan={9} className="p-8 text-center text-sm text-muted-foreground">No withdrawals found matching current filters.</td></tr>
                   ) : (
                     withdrawals.map(req => (
                       <Fragment key={req.uuid}>
                         <tr className="hover:bg-muted/10 transition-all font-sans font-medium text-foreground cursor-pointer" onClick={() => setActiveUuid(req.uuid)}>
+                          <td className="p-4" onClick={(e) => e.stopPropagation()}>
+                            {req.status === 'PENDING_REVIEW' && (
+                              <input
+                                type="checkbox"
+                                checked={selectedUuids.has(req.uuid)}
+                                onChange={() => toggleSelected(req.uuid)}
+                                className="rounded size-4 cursor-pointer"
+                              />
+                            )}
+                          </td>
                           <td className="p-4">
                             <span className="font-semibold block">{req.worker?.full_name ?? '—'}</span>
                             <span className="text-sm text-muted-foreground font-mono">{req.worker?.standing ?? ''}</span>
@@ -388,7 +518,7 @@ export default function Withdrawals({ onAddAuditLog }: WithdrawalsProps) {
                               {req.status === 'PENDING_REVIEW' && (
                                 <>
                                   <button
-                                    onClick={() => void handleApprove(req.uuid)}
+                                    onClick={() => setConfirmApproveUuid(req.uuid)}
                                     disabled={busyUuid === req.uuid}
                                     className="bg-primary hover:bg-primary/90 disabled:opacity-40 text-primary-foreground text-sm font-bold px-2 py-1 rounded shadow-sm flex items-center gap-1 cursor-pointer"
                                   >
@@ -424,7 +554,7 @@ export default function Withdrawals({ onAddAuditLog }: WithdrawalsProps) {
                         </tr>
                         {rowError?.uuid === req.uuid && (
                           <tr>
-                            <td colSpan={8} className="px-4 pb-3 text-sm text-rose-500 font-semibold">{rowError.message}</td>
+                            <td colSpan={9} className="px-4 pb-3 text-sm text-rose-500 font-semibold">{rowError.message}</td>
                           </tr>
                         )}
                       </Fragment>
@@ -548,6 +678,66 @@ export default function Withdrawals({ onAddAuditLog }: WithdrawalsProps) {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Single approve confirmation */}
+      {confirmApproveUuid && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden">
+          <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-xs" onClick={() => setConfirmApproveUuid(null)} />
+          <div className="bg-card rounded-2xl shadow-xl w-full max-w-md p-6 relative z-10 mx-4">
+            <h3 className="text-base font-heading font-semibold text-foreground flex items-center gap-2 mb-2">
+              <Check className="size-5 text-primary" />
+              Approve Withdrawal
+            </h3>
+            <p className="text-sm text-muted-foreground mb-4">
+              This releases the held funds to the worker's bank account via the payout provider. This cannot be undone from here.
+            </p>
+            <div className="flex gap-2 justify-end">
+              <button type="button" onClick={() => setConfirmApproveUuid(null)} className="bg-card border-none hover:bg-muted text-foreground text-sm font-semibold px-4 py-2 rounded-xl transition-all cursor-pointer">
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void confirmApprove()}
+                disabled={busyUuid === confirmApproveUuid}
+                className="bg-primary hover:bg-primary/90 disabled:opacity-40 text-primary-foreground text-sm font-semibold px-4 py-2 rounded-xl transition-all cursor-pointer flex items-center gap-1.5"
+              >
+                {busyUuid === confirmApproveUuid && <Loader2 className="size-3.5 animate-spin" />}
+                Confirm Approve
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Bulk approve confirmation */}
+      {bulkConfirmOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden">
+          <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-xs" onClick={() => !bulkBusy && setBulkConfirmOpen(false)} />
+          <div className="bg-card rounded-2xl shadow-xl w-full max-w-md p-6 relative z-10 mx-4">
+            <h3 className="text-base font-heading font-semibold text-foreground flex items-center gap-2 mb-2">
+              <CheckCheck className="size-5 text-primary" />
+              Approve {selectedUuids.size} Withdrawal{selectedUuids.size === 1 ? '' : 's'}
+            </h3>
+            <p className="text-sm text-muted-foreground mb-4">
+              Each withdrawal is approved independently — if one has already been reviewed or fails, the rest still proceed and you'll see a per-item result.
+            </p>
+            <div className="flex gap-2 justify-end">
+              <button type="button" disabled={bulkBusy} onClick={() => setBulkConfirmOpen(false)} className="bg-card border-none hover:bg-muted text-foreground text-sm font-semibold px-4 py-2 rounded-xl transition-all cursor-pointer disabled:opacity-40">
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleBulkApprove()}
+                disabled={bulkBusy}
+                className="bg-primary hover:bg-primary/90 disabled:opacity-40 text-primary-foreground text-sm font-semibold px-4 py-2 rounded-xl transition-all cursor-pointer flex items-center gap-1.5"
+              >
+                {bulkBusy && <Loader2 className="size-3.5 animate-spin" />}
+                Confirm Approve
+              </button>
+            </div>
           </div>
         </div>
       )}

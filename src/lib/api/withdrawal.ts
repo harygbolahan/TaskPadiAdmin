@@ -115,6 +115,19 @@ function retry(uuid: string): Promise<WithdrawalDetail> {
   return apiRequest<WithdrawalDetail>(`/admin/withdrawals/${uuid}/retry`, { method: "POST" })
 }
 
+export interface BulkApproveResultItem {
+  uuid: string
+  status: "approved" | "failed"
+  error?: string
+}
+
+function bulkApprove(uuids: string[]): Promise<{ results: BulkApproveResultItem[] }> {
+  return apiRequest<{ results: BulkApproveResultItem[] }>(`/admin/withdrawals/bulk-approve`, {
+    method: "POST",
+    body: { uuids },
+  })
+}
+
 function abandon(uuid: string, reason: string): Promise<WithdrawalDetail> {
   return apiRequest<WithdrawalDetail>(`/admin/withdrawals/${uuid}/abandon`, { method: "POST", body: { reason } })
 }
@@ -135,4 +148,4 @@ function deactivateBank(uuid: string): Promise<{ uuid: string; is_active: boolea
   return apiRequest<{ uuid: string; is_active: boolean }>(`/admin/banks/${uuid}/deactivate`, { method: "POST" })
 }
 
-export const withdrawalApi = { list, show, approve, reject, retry, abandon, listBanks, refreshBanks, activateBank, deactivateBank }
+export const withdrawalApi = { list, show, approve, bulkApprove, reject, retry, abandon, listBanks, refreshBanks, activateBank, deactivateBank }

@@ -36,6 +36,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => setUnauthorizedHandler(null)
   }, [clearSession])
 
+  // A stored token survives a page refresh, but the in-memory `user` doesn't
+  // (getInitialState() has no session payload to read it from) — fetch it
+  // once so the UI isn't stuck showing a placeholder identity. A 401 here is
+  // handled by the unauthorized handler above (clears the stale token).
+  React.useEffect(() => {
+    if (state.status !== "authenticated" || state.user !== null) return
+    let cancelled = false
+    authApi
+      .me()
+      .then((user) => { if (!cancelled) setState((prev) => (prev.status === "authenticated" ? { ...prev, user } : prev)) })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [state.status, state.user])
+
   const login = React.useCallback(async (payload: LoginPayload) => {
     const session = await authApi.login(payload)
     setStoredToken(session.token)

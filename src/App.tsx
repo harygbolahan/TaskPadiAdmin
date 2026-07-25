@@ -11,13 +11,13 @@ import {
   Loader2
 } from 'lucide-react';
 import { dashboardApi, type SystemHealthWidget } from '@/lib/api/dashboard';
+import { withdrawalApi } from '@/lib/api/withdrawal';
 
 // Import Types
 import type {
   Worker,
   Task,
   Submission,
-  Withdrawal,
   AuditLog,
   ApiLog
 } from './types/admin';
@@ -27,7 +27,6 @@ import {
   initialWorkers,
   initialTasks,
   initialSubmissions,
-  initialWithdrawals,
   initialAuditLogs,
   initialApiLogs
 } from './data/mockData';
@@ -130,9 +129,25 @@ export default function App() {
   const [workers] = useState<Worker[]>(initialWorkers);
   const [tasks] = useState<Task[]>(initialTasks);
   const [submissions] = useState<Submission[]>(initialSubmissions);
-  const [withdrawals] = useState<Withdrawal[]>(initialWithdrawals);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>(initialAuditLogs);
   const [apiLogs] = useState<ApiLog[]>(initialApiLogs);
+
+  // Live pending-withdrawals count for the sidebar badge (was reading a
+  // static mock fixture before, so it never reflected the real queue).
+  const [pendingWithdrawalsCount, setPendingWithdrawalsCount] = useState(0);
+  useEffect(() => {
+    if (status !== 'authenticated') return;
+    let cancelled = false;
+    const refresh = () => {
+      withdrawalApi
+        .list({ status: 'PENDING_REVIEW', per_page: 1 })
+        .then(({ pageInfo }) => { if (!cancelled) setPendingWithdrawalsCount(pageInfo?.total ?? 0); })
+        .catch(() => {});
+    };
+    refresh();
+    const interval = window.setInterval(refresh, 60_000);
+    return () => { cancelled = true; window.clearInterval(interval); };
+  }, [status]);
 
   // ==========================================
   // Global Handlers
@@ -193,7 +208,7 @@ export default function App() {
           activeTab={activeTab}
           setActiveTab={(tab) => setActiveTab(tab as any)}
           submissions={submissions}
-          withdrawals={withdrawals}
+          pendingWithdrawalsCount={pendingWithdrawalsCount}
           supportTickets={supportTickets}
         />
       </div>
@@ -222,7 +237,7 @@ export default function App() {
                 activeTab={activeTab}
                 setActiveTab={(tab) => setActiveTab(tab as any)}
                 submissions={submissions}
-                withdrawals={withdrawals}
+                pendingWithdrawalsCount={pendingWithdrawalsCount}
                 supportTickets={supportTickets}
                 isMobile
                 onCloseMobile={() => setIsMobileSidebarOpen(false)}

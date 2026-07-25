@@ -39,7 +39,12 @@ function logout(): Promise<void> {
   return apiRequest<void>("/auth/logout", { method: "POST" })
 }
 
+function me(): Promise<AuthUser> {
+  return apiRequest<AuthUser>("/admin/me")
+}
+
 export const authApi = {
   login,
   logout,
+  me,
 }

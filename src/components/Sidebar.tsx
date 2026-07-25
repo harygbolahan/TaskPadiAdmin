@@ -36,13 +36,14 @@ import {
   LineChart,
   UserPlus
 } from 'lucide-react';
-import type { Submission, Withdrawal } from '../types/admin';
+import type { Submission } from '../types/admin';
+import { useAuth } from '@/context/AuthContext';
 
 interface SidebarProps {
   activeTab: string;
   setActiveTab: (tab: string) => void;
   submissions: Submission[];
-  withdrawals: Withdrawal[];
+  pendingWithdrawalsCount: number;
   supportTickets: { status: string }[];
   isMobile?: boolean;
   onCloseMobile?: () => void;
@@ -52,11 +53,15 @@ export default function Sidebar({
   activeTab,
   setActiveTab,
   submissions,
-  withdrawals,
+  pendingWithdrawalsCount,
   supportTickets,
   isMobile = false,
   onCloseMobile
 }: SidebarProps) {
+  const { user, logout } = useAuth();
+  const displayName = user ? `${user.first_name} ${user.last_name}`.trim() : 'Admin';
+  const displayEmail = user?.email ?? '';
+  const initials = user ? `${user.first_name[0] ?? ''}${user.last_name[0] ?? ''}`.toUpperCase() || 'A' : 'A';
   // Sidebar collapsed state for desktop
   const [isCollapsed, setIsCollapsed] = useState<boolean>(() => {
     if (isMobile) return false; // Mobile drawer is always full width
@@ -141,11 +146,10 @@ export default function Sidebar({
       items: [
         { name: 'Wallet', tabName: 'Wallet', icon: CreditCard },
         { name: 'Wallet Transactions', tabName: 'Wallet Transactions', icon: TrendingUp },
-        { 
-          name: 'Withdrawals', 
-          tabName: 'Withdrawals', 
-          icon: ArrowDownRight, 
-          badge: (withds: Withdrawal[]) => withds.filter(w => w.status === 'Pending').length 
+        {
+          name: 'Withdrawals',
+          tabName: 'Withdrawals',
+          icon: ArrowDownRight,
         },
       ]
     },
@@ -190,9 +194,9 @@ export default function Sidebar({
 
   // Helper to fetch badge count based on item tabName
   const getBadgeCount = (item: typeof categories[0]['items'][0]) => {
+    if (item.tabName === 'Withdrawals') return pendingWithdrawalsCount;
     if ('badge' in item && typeof item.badge === 'function') {
       if (item.tabName === 'Task Submissions') return item.badge(submissions);
-      if (item.tabName === 'Withdrawals') return item.badge(withdrawals);
       if (item.tabName === 'Support Tickets') return item.badge(supportTickets);
     }
     return 0;
@@ -383,15 +387,15 @@ export default function Sidebar({
         <div className="p-3 m-3 mt-0 rounded-2xl border border-sidebar-border bg-muted/40 flex items-center justify-between transition-all duration-200">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="size-9 rounded-full bg-slate-900 border border-slate-700 text-white font-bold flex items-center justify-center text-xs shrink-0 select-none">
-              OP
+              {initials}
             </div>
             <div className="min-w-0">
-              <span className="font-semibold text-sm text-foreground block truncate">Ops Manager</span>
-              <span className="text-xs text-muted-foreground block truncate max-w-[120px]">ops@tasker.com</span>
+              <span className="font-semibold text-sm text-foreground block truncate">{displayName}</span>
+              <span className="text-xs text-muted-foreground block truncate max-w-[120px]">{displayEmail}</span>
             </div>
           </div>
           <button
-            onClick={() => alert('Logout simulated.')}
+            onClick={() => void logout()}
             className="p-1.5 hover:bg-muted text-muted-foreground hover:text-foreground rounded-lg transition-all shrink-0 cursor-pointer"
             title="Logout session"
           >
@@ -402,15 +406,15 @@ export default function Sidebar({
         <div className="p-4 border-t border-sidebar-border bg-muted/20 flex flex-col items-center gap-4 transition-all duration-200">
           <div className="group relative cursor-pointer">
             <div className="size-8 rounded-full bg-slate-900 border border-slate-700 text-white font-bold flex items-center justify-center text-xs select-none">
-              OP
+              {initials}
             </div>
             <span className="absolute left-full bottom-2 ml-3 px-2.5 py-1.5 bg-slate-900 dark:bg-slate-800 text-white text-[11px] rounded-lg opacity-0 scale-95 group-hover:opacity-100 group-hover:scale-100 transition-all pointer-events-none z-50 shadow-lg flex flex-col whitespace-nowrap">
-              <span className="font-bold">Ops Manager</span>
-              <span className="text-[9px] text-slate-400">ops@tasker.com</span>
+              <span className="font-bold">{displayName}</span>
+              <span className="text-[9px] text-slate-400">{displayEmail}</span>
             </span>
           </div>
-          <button 
-            onClick={() => alert('Logout simulated.')}
+          <button
+            onClick={() => void logout()}
             className="p-2 hover:bg-muted text-muted-foreground hover:text-foreground rounded-lg transition-all cursor-pointer"
             title="Logout session"
           >

@@ -2,7 +2,6 @@ import type {
   Worker,
   Task,
   Submission,
-  Withdrawal,
   AuditLog,
   ApiLog
 } from '../types/admin';
@@ -248,11 +247,6 @@ export const initialSubmissions: Submission[] = [
     submittedTime: '2026-07-18T16:15:00Z',
     status: 'Approved'
   }
-];
-
-export const initialWithdrawals: Withdrawal[] = [
-  { id: 'WTH-40192', workerId: 'WRK-892401', workerName: 'Mabrook Yusuf', bankDetails: { bankName: 'Kuda Bank', accountName: 'Mabrook Yusuf', accountNumber: '2019483019', bankCode: '50211' }, amount: 15000, fee: 150, netPayout: 14850, status: 'Pending', dateRequested: '2026-07-19T01:00:00Z' },
-  { id: 'WTH-90284', workerId: 'WRK-938210', workerName: 'Sarah Jenkins', bankDetails: { bankName: 'Barclays Bank', accountName: 'Sarah Jenkins', accountNumber: '40928301', bankCode: '20-04-12' }, amount: 85000, fee: 150, netPayout: 84850, status: 'Approved', dateRequested: '2026-07-18T09:30:00Z', dateProcessed: '2026-07-18T10:15:00Z' }
 ];
 
 export const initialAuditLogs: AuditLog[] = [

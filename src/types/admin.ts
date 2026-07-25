@@ -94,20 +94,6 @@ export interface Submission {
   }[];
 }
 
-export interface Withdrawal {
-  id: string;
-  workerId: string;
-  workerName: string;
-  bankDetails: BankDetails;
-  amount: number;
-  fee: number;
-  netPayout: number;
-  status: 'Pending' | 'Approved' | 'Rejected' | 'On Hold';
-  dateRequested: string;
-  dateProcessed?: string;
-  failureReason?: string;
-}
-
 export interface AuditLog {
   id: string;
   action: string;
