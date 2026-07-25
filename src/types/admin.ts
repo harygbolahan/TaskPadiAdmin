@@ -66,43 +66,6 @@ export interface Task {
   advertiserName: string;
 }
 
-export interface Advertiser {
-  id: string;
-  name: string;
-  email: string;
-  avatar: string;
-  balance: number;
-  activeCampaignsCount: number;
-  totalSpent: number;
-  status: 'Active' | 'Suspended';
-}
-
-export interface Campaign {
-  id: string;
-  title: string;
-  advertiserId: string;
-  advertiserName: string;
-  platform: Task['platform'];
-  category: Task['category'];
-  reward: number;
-  slotsTotal: number;
-  targetLink: string;
-  status: 'Pending Verification' | 'Approved' | 'Rejected';
-  submittedAt: string;
-  rejectionReason?: string;
-}
-
-export interface DepositLog {
-  id: string;
-  advertiserId: string;
-  advertiserName: string;
-  amount: number;
-  paymentMethod: string;
-  status: 'Completed' | 'Pending' | 'Failed';
-  invoiceNumber: string;
-  timestamp: string;
-}
-
 export interface SubmissionProof {
   screenshotUrl?: string;
   profileHandle?: string;
@@ -154,17 +117,6 @@ export interface AuditLog {
   status: 'Success' | 'Failed' | 'Warning';
 }
 
-export interface SystemJob {
-  id: string;
-  name: string;
-  queue: string;
-  status: 'Running' | 'Pending' | 'Failed' | 'Completed';
-  failedReason?: string;
-  stackTrace?: string;
-  runtimeMs?: number;
-  createdAt: string;
-}
-
 export interface ApiLog {
   id: string;
   method: 'GET' | 'POST' | 'PUT' | 'DELETE';
@@ -191,21 +143,3 @@ export interface ChallengeConfig {
   isActive: boolean;
 }
 
-export interface BadgeConfig {
-  id: string;
-  name: string;
-  description: string;
-  icon: string; // lucide icon name
-  xpValue: number;
-  unlockRule: string;
-}
-
-export interface LedgerEntry {
-  id: string;
-  workerId: string;
-  workerName: string;
-  type: 'Earning' | 'Bonus' | 'Withdrawal' | 'Referral Commission';
-  amount: number;
-  timestamp: string;
-  status: 'Completed' | 'Pending' | 'Failed';
-}

@@ -7,38 +7,30 @@ import {
   Server,
   Zap,
   Check,
-  Menu
+  Menu,
+  Loader2
 } from 'lucide-react';
+import { dashboardApi, type SystemHealthWidget } from '@/lib/api/dashboard';
 
 // Import Types
-import type { 
-  Worker, 
-  Task, 
-  Advertiser, 
-  Campaign, 
-  DepositLog, 
-  Submission, 
-  Withdrawal, 
-  AuditLog, 
-  SystemJob, 
-  ApiLog, 
+import type {
+  Worker,
+  Task,
+  Submission,
+  Withdrawal,
+  AuditLog,
+  ApiLog,
   StreakConfig,
-  ChallengeConfig,
-  LedgerEntry
+  ChallengeConfig
 } from './types/admin';
 
 // Import Mock Data
 import {
   initialWorkers,
-  initialAdvertisers,
-  initialCampaigns,
-  initialDepositLogs,
   initialTasks,
   initialSubmissions,
   initialWithdrawals,
-  initialLedgerLogs,
   initialAuditLogs,
-  initialSystemJobs,
   initialApiLogs,
   initialStreakConfigs,
   initialChallenges
@@ -65,7 +57,6 @@ import LevelsConfig from './pages/LevelsConfig';
 import Leaderboards from './pages/Leaderboards';
 import Withdrawals from './pages/Withdrawals';
 import ReferralProgram from './pages/ReferralProgram';
-import NotificationsManager from './pages/NotificationsManager';
 import AnnouncementsManager from './pages/AnnouncementsManager';
 import Reports from './pages/Reports';
 import AuditLogs from './pages/AuditLogs';
@@ -88,7 +79,6 @@ export default function App() {
   const { status, user, logout } = useAuth();
   // Navigation tabs
   const [activeTab, setActiveTab] = useState<string>('Dashboard');
-  const [settingsSubTab, setSettingsSubTab] = useState<string>('Theme');
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState<boolean>(false);
 
   // Dark/Light Mode
@@ -141,16 +131,11 @@ export default function App() {
   // ==========================================
   // State Initialization from Mock Data
   // ==========================================
-  const [workers, setWorkers] = useState<Worker[]>(initialWorkers);
-  const [advertisers, setAdvertisers] = useState<Advertiser[]>(initialAdvertisers);
-  const [campaigns, setCampaigns] = useState<Campaign[]>(initialCampaigns);
-  const [depositLogs] = useState<DepositLog[]>(initialDepositLogs);
-  const [tasks, setTasks] = useState<Task[]>(initialTasks);
-  const [submissions, setSubmissions] = useState<Submission[]>(initialSubmissions);
-  const [withdrawals, setWithdrawals] = useState<Withdrawal[]>(initialWithdrawals);
-  const [ledgerLogs, setLedgerLogs] = useState<LedgerEntry[]>(initialLedgerLogs);
+  const [workers] = useState<Worker[]>(initialWorkers);
+  const [tasks] = useState<Task[]>(initialTasks);
+  const [submissions] = useState<Submission[]>(initialSubmissions);
+  const [withdrawals] = useState<Withdrawal[]>(initialWithdrawals);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>(initialAuditLogs);
-  const [systemJobs, setSystemJobs] = useState<SystemJob[]>(initialSystemJobs);
   const [apiLogs] = useState<ApiLog[]>(initialApiLogs);
   const [streakConfigs, setStreakConfigs] = useState<StreakConfig[]>(initialStreakConfigs);
   const [challenges, setChallenges] = useState<ChallengeConfig[]>(initialChallenges);
@@ -158,169 +143,6 @@ export default function App() {
   // ==========================================
   // Global Handlers
   // ==========================================
-  const handleUpdateWorker = (updatedWorker: Worker) => {
-    setWorkers(workers.map(w => w.id === updatedWorker.id ? updatedWorker : w));
-  };
-
-  const handleAddTask = (newTask: Task) => {
-    setTasks([newTask, ...tasks]);
-  };
-
-  const handleUpdateTask = (updatedTask: Task) => {
-    setTasks(tasks.map(t => t.id === updatedTask.id ? updatedTask : t));
-  };
-
-  const handleUpdateAdvertiser = (updatedAdv: Advertiser) => {
-    setAdvertisers(advertisers.map(a => a.id === updatedAdv.id ? updatedAdv : a));
-  };
-
-  const handleApproveCampaign = (campaignId: string) => {
-    const camp = campaigns.find(c => c.id === campaignId);
-    if (!camp) return;
-
-    // Deduct advertiser balance
-    const adv = advertisers.find(a => a.id === camp.advertiserId);
-    if (adv) {
-      const budget = camp.reward * camp.slotsTotal;
-      handleUpdateAdvertiser({
-        ...adv,
-        balance: adv.balance - budget,
-        activeCampaignsCount: adv.activeCampaignsCount + 1,
-        totalSpent: adv.totalSpent + budget
-      });
-    }
-
-    // Convert to Active Task
-    const newTask: Task = {
-      id: `TSK-${Math.floor(10000 + Math.random() * 90000)}`,
-      title: camp.title,
-      description: `Complete the ${camp.category} action on ${camp.platform}.`,
-      instructions: [`Click on target link: ${camp.targetLink}`, `Complete ${camp.category} action`, 'Upload screenshot proof'],
-      platform: camp.platform,
-      category: camp.category,
-      reward: camp.reward,
-      slotsAssigned: 0,
-      slotsCompleted: 0,
-      slotsTotal: camp.slotsTotal,
-      verificationType: 'Manual',
-      status: 'Active',
-      targetLink: camp.targetLink,
-      countryTargeting: 'Global',
-      maxExecutionTime: 45,
-      requiredProofs: { screenshot: true, profileHandle: true, exactUrl: false },
-      advertiserId: camp.advertiserId,
-      advertiserName: camp.advertiserName
-    };
-
-    handleAddTask(newTask);
-    setCampaigns(campaigns.filter(c => c.id !== campaignId));
-  };
-
-  const handleRejectCampaign = (campaignId: string, reason: string) => {
-    setCampaigns(campaigns.map(c => c.id === campaignId ? { ...c, status: 'Rejected' as const, rejectionReason: reason } : c));
-  };
-
-  const handleApproveSubmission = (subId: string) => {
-    const sub = submissions.find(s => s.id === subId);
-    if (!sub) return;
-
-    // Mark Submission Approved
-    setSubmissions(submissions.map(s => s.id === subId ? { ...s, status: 'Approved' as const } : s));
-
-    // Update Task slotsCompleted
-    const targetTask = tasks.find(t => t.id === sub.taskId);
-    if (targetTask) {
-      handleUpdateTask({
-        ...targetTask,
-        slotsCompleted: Math.min(targetTask.slotsCompleted + 1, targetTask.slotsTotal)
-      });
-    }
-
-    // Credit Worker balance
-    const earner = workers.find(w => w.id === sub.workerId);
-    const rewardAmt = targetTask?.reward || 150;
-    if (earner) {
-      handleUpdateWorker({
-        ...earner,
-        walletBalance: earner.walletBalance + rewardAmt,
-        pendingBalance: Math.max(earner.pendingBalance - rewardAmt, 0),
-        tasksCompleted: earner.tasksCompleted + 1,
-        xp: earner.xp + 100
-      });
-    }
-
-    // Add general ledger entry
-    const newTxn: LedgerEntry = {
-      id: `TXN-${Math.floor(100000 + Math.random() * 900000)}`,
-      workerId: sub.workerId,
-      workerName: sub.workerName,
-      type: 'Earning',
-      amount: rewardAmt,
-      timestamp: new Date().toISOString(),
-      status: 'Completed'
-    };
-    setLedgerLogs([newTxn, ...ledgerLogs]);
-  };
-
-  const handleRejectSubmission = (subId: string, reason: string) => {
-    const sub = submissions.find(s => s.id === subId);
-    if (!sub) return;
-
-    setSubmissions(submissions.map(s => s.id === subId ? { ...s, status: 'Rejected' as const, rejectionReason: reason } : s));
-
-    // Deduct pending balance on worker
-    const earner = workers.find(w => w.id === sub.workerId);
-    const targetTask = tasks.find(t => t.id === sub.taskId);
-    const rewardAmt = targetTask?.reward || 150;
-    if (earner) {
-      handleUpdateWorker({
-        ...earner,
-        pendingBalance: Math.max(earner.pendingBalance - rewardAmt, 0)
-      });
-    }
-  };
-
-  const handleRequestResubmission = (subId: string, instructions: string) => {
-    setSubmissions(submissions.map(s => s.id === subId ? { ...s, status: 'Resubmission Requested' as const, resubmissionInstructions: instructions } : s));
-  };
-
-  const handleUpdateWithdrawal = (updatedWth: Withdrawal) => {
-    setWithdrawals(withdrawals.map(w => w.id === updatedWth.id ? updatedWth : w));
-
-    // If approved, create withdrawal ledger txn
-    if (updatedWth.status === 'Approved') {
-      const newTxn: LedgerEntry = {
-        id: `TXN-${Math.floor(100000 + Math.random() * 900000)}`,
-        workerId: updatedWth.workerId,
-        workerName: updatedWth.workerName,
-        type: 'Withdrawal',
-        amount: updatedWth.amount,
-        timestamp: new Date().toISOString(),
-        status: 'Completed'
-      };
-      setLedgerLogs([newTxn, ...ledgerLogs]);
-    }
-  };
-
-  const handleRefundWorkerWallet = (workerId: string, amount: number) => {
-    const earner = workers.find(w => w.id === workerId);
-    if (earner) {
-      handleUpdateWorker({
-        ...earner,
-        walletBalance: earner.walletBalance + amount
-      });
-    }
-  };
-
-  const handleRetryJob = (jobId: string) => {
-    setSystemJobs(systemJobs.map(j => j.id === jobId ? { ...j, status: 'Running' as const } : j));
-    
-    // Simulate resolution delay
-    setTimeout(() => {
-      setSystemJobs(prevJobs => prevJobs.map(j => j.id === jobId ? { ...j, status: 'Completed' as const, runtimeMs: 310, failedReason: undefined } : j));
-    }, 2000);
-  };
-
   const handleAddAuditLog = (log: AuditLog) => {
     setAuditLogs([log, ...auditLogs]);
   };
@@ -575,39 +397,20 @@ export default function App() {
 
           {activeTab === 'Dashboard' && (
             <DashboardHome
-              workers={workers}
-              tasks={tasks}
-              submissions={submissions}
-              withdrawals={withdrawals}
-              advertisers={advertisers}
-              campaigns={campaigns}
-              auditLogs={auditLogs}
-              supportTickets={supportTickets}
-              activeTab={activeTab}
               setActiveTab={(tab) => setActiveTab(tab as any)}
-              setSubTab={setSettingsSubTab}
             />
           )}
 
           {activeTab === 'Revenue Analytics' && (
-            <RevenueAnalytics
-              advertisers={advertisers}
-              withdrawals={withdrawals}
-              ledgerLogs={ledgerLogs}
-              depositLogs={depositLogs}
-            />
+            <RevenueAnalytics />
           )}
 
           {activeTab === 'User Growth' && (
-            <UserGrowthAnalytics
-              workers={workers}
-            />
+            <UserGrowthAnalytics />
           )}
 
           {activeTab === 'Workers' && (
             <WorkerManagement
-              workers={workers}
-              onUpdateWorker={handleUpdateWorker}
               onAddAuditLog={handleAddAuditLog}
             />
           )}
@@ -626,10 +429,6 @@ export default function App() {
 
           {activeTab === 'Tasks' && (
             <TaskManagement
-              tasks={tasks}
-              advertisers={advertisers}
-              onAddTask={handleAddTask}
-              onUpdateTask={handleUpdateTask}
               onAddAuditLog={handleAddAuditLog}
             />
           )}
@@ -647,53 +446,33 @@ export default function App() {
           )}
 
           {activeTab === 'Task Assignments' && (
-            <TaskAssignments
-              tasks={tasks}
-              workers={workers}
-            />
+            <TaskAssignments />
           )}
 
           {activeTab === 'Task Submissions' && (
             <TaskSubmissions
-              submissions={submissions}
-              tasks={tasks}
-              onApproveSubmission={handleApproveSubmission}
-              onRejectSubmission={handleRejectSubmission}
-              onRequestResubmission={handleRequestResubmission}
               onAddAuditLog={handleAddAuditLog}
             />
           )}
 
           {activeTab === 'Submission Review' && (
             <SubmissionReview
-              submissions={submissions}
-              tasks={tasks}
-              onApproveSubmission={handleApproveSubmission}
-              onRejectSubmission={handleRejectSubmission}
-              onRequestResubmission={handleRequestResubmission}
               onAddAuditLog={handleAddAuditLog}
             />
           )}
 
           {activeTab === 'Wallet' && (
             <WalletManager
-              workers={workers}
-              onUpdateWorker={handleUpdateWorker}
               onAddAuditLog={handleAddAuditLog}
             />
           )}
 
           {activeTab === 'Wallet Transactions' && (
-            <WalletTransactions
-              ledgerLogs={ledgerLogs}
-            />
+            <WalletTransactions />
           )}
 
           {activeTab === 'Withdrawals' && (
             <Withdrawals
-              withdrawals={withdrawals}
-              onUpdateWithdrawal={handleUpdateWithdrawal}
-              onRefundWorkerWallet={handleRefundWorkerWallet}
               onAddAuditLog={handleAddAuditLog}
             />
           )}
@@ -721,20 +500,13 @@ export default function App() {
           )}
 
           {activeTab === 'Leaderboards' && (
-            <Leaderboards
-              workers={workers}
-            />
+            <Leaderboards />
           )}
 
           {activeTab === 'Referral Program' && (
             <ReferralProgram
               onAddAuditLog={handleAddAuditLog}
-            />
-          )}
-
-          {activeTab === 'Notifications' && (
-            <NotificationsManager
-              onAddAuditLog={handleAddAuditLog}
+              setActiveTab={setActiveTab}
             />
           )}
 
@@ -823,15 +595,11 @@ export default function App() {
           )}
 
           {activeTab === 'Audit Logs' && (
-            <AuditLogs
-              auditLogs={auditLogs}
-            />
+            <AuditLogs />
           )}
 
           {activeTab === 'Activity Logs' && (
-            <ActivityLogs
-              workers={workers}
-            />
+            <ActivityLogs />
           )}
 
           {activeTab === 'Roles & Permissions' && (
@@ -841,9 +609,7 @@ export default function App() {
           )}
 
           {activeTab === 'Admins' && (
-            <AdminsPage
-              onAddAuditLog={handleAddAuditLog}
-            />
+            <AdminsPage />
           )}
 
           {activeTab === 'Settings' && (
@@ -853,36 +619,7 @@ export default function App() {
           )}
 
           {activeTab === 'System Health' && (
-            <div className="space-y-6">
-              <div>
-                <h1 className="text-2xl font-heading font-semibold tracking-tight">System Infrastructure Health</h1>
-                <p className="text-sm text-muted-foreground">Monitor server heartbeat latency, RAM allocation limits, and active database connection nodes.</p>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 max-w-4xl font-sans">
-                <div className="bg-card rounded-2xl p-6 shadow-sm space-y-2">
-                  <div className="flex justify-between items-center">
-                    <span className="text-xs font-bold text-muted-foreground uppercase">API Server Health</span>
-                    <span className="bg-emerald-50 text-emerald-700 dark:bg-emerald-950/20 text-xs px-2 py-0.5 rounded-full font-semibold">99.98% OK</span>
-                  </div>
-                  <div className="text-lg font-bold font-mono text-foreground">12ms latency</div>
-                </div>
-                <div className="bg-card rounded-2xl p-6 shadow-sm space-y-2">
-                  <div className="flex justify-between items-center">
-                    <span className="text-xs font-bold text-muted-foreground uppercase">Redis Caching Cache</span>
-                    <span className="bg-emerald-50 text-emerald-700 dark:bg-emerald-950/20 text-xs px-2 py-0.5 rounded-full font-semibold">Online</span>
-                  </div>
-                  <div className="text-lg font-bold font-mono text-foreground">24.2MB / 512MB RAM</div>
-                </div>
-                <div className="bg-card rounded-2xl p-6 shadow-sm space-y-2">
-                  <div className="flex justify-between items-center">
-                    <span className="text-xs font-bold text-muted-foreground uppercase">Postgres Database</span>
-                    <span className="bg-emerald-50 text-emerald-700 dark:bg-emerald-950/20 text-xs px-2 py-0.5 rounded-full font-semibold">Optimal</span>
-                  </div>
-                  <div className="text-lg font-bold font-mono text-foreground">14 active pools</div>
-                </div>
-              </div>
-            </div>
+            <SystemHealthPanel />
           )}
 
           {activeTab === 'API Logs' && (
@@ -930,17 +667,11 @@ export default function App() {
           )}
 
           {activeTab === 'Queues' && (
-            <QueuesMonitor
-              systemJobs={systemJobs}
-              onRetryJob={handleRetryJob}
-              onAddAuditLog={handleAddAuditLog}
-            />
+            <QueuesMonitor />
           )}
 
           {activeTab === 'Integrations' && (
-            <Integrations
-              onAddAuditLog={handleAddAuditLog}
-            />
+            <Integrations />
           )}
 
         </div>
@@ -1000,6 +731,60 @@ export default function App() {
         </div>
       )}
 
+    </div>
+  );
+}
+
+function SystemHealthPanel() {
+  const [widget, setWidget] = useState<SystemHealthWidget | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let cancelled = false;
+    dashboardApi.widget('system_health')
+      .then(w => { if (!cancelled) setWidget(w); })
+      .catch(() => { if (!cancelled) setError('Could not load system health.'); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, []);
+
+  const totalQueued = widget ? Object.values(widget.queue_depths).reduce((sum, n) => sum + n, 0) : 0;
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-heading font-semibold tracking-tight">System Infrastructure Health</h1>
+        <p className="text-sm text-muted-foreground">Live queue depth, failed-job count, and webhook backlog straight off the database — the same widget the Queues page uses.</p>
+      </div>
+
+      {error && <div className="text-sm text-rose-500 font-semibold">{error}</div>}
+
+      {loading ? (
+        <div className="text-center py-8"><Loader2 className="size-5 animate-spin text-primary inline" /></div>
+      ) : widget && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 max-w-4xl font-sans">
+          <div className="bg-card rounded-2xl p-6 shadow-sm space-y-2">
+            <div className="flex justify-between items-center">
+              <span className="text-xs font-bold text-muted-foreground uppercase">Queued Jobs</span>
+              <span className="bg-emerald-50 text-emerald-700 dark:bg-emerald-950/20 text-xs px-2 py-0.5 rounded-full font-semibold">Live</span>
+            </div>
+            <div className="text-lg font-bold font-mono text-foreground">{totalQueued.toLocaleString()} jobs</div>
+          </div>
+          <div className={`rounded-2xl p-6 shadow-sm space-y-2 ${widget.failed_jobs > 0 ? 'bg-rose-50/40 dark:bg-rose-950/10' : 'bg-card'}`}>
+            <div className="flex justify-between items-center">
+              <span className={`text-xs font-bold uppercase ${widget.failed_jobs > 0 ? 'text-rose-600' : 'text-muted-foreground'}`}>Failed Jobs</span>
+            </div>
+            <div className={`text-lg font-bold font-mono ${widget.failed_jobs > 0 ? 'text-rose-600' : 'text-foreground'}`}>{widget.failed_jobs.toLocaleString()}</div>
+          </div>
+          <div className="bg-card rounded-2xl p-6 shadow-sm space-y-2">
+            <div className="flex justify-between items-center">
+              <span className="text-xs font-bold text-muted-foreground uppercase">Webhook Backlog</span>
+            </div>
+            <div className="text-lg font-bold font-mono text-foreground">{widget.webhook_backlog.toLocaleString()}</div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,177 +1,113 @@
-import React, { useState } from 'react';
-import { 
-  Cpu, 
-  Search, 
-  RefreshCw, 
-  CheckCircle, 
-  XCircle, 
-  Clock, 
-  Server,
-  Zap
+import { useEffect, useState } from 'react';
+import {
+  Cpu,
+  Loader2,
+  RefreshCw,
+  AlertTriangle,
+  Inbox
 } from 'lucide-react';
-import type { SystemJob, AuditLog } from '../types/admin';
+import { ApiError } from '../lib/apiClient';
+import { dashboardApi, type SystemHealthWidget } from '../lib/api/dashboard';
 
-interface QueuesMonitorProps {
-  systemJobs: SystemJob[];
-  onRetryJob: (jobId: string) => void;
-  onAddAuditLog: (log: AuditLog) => void;
+function errorMessage(err: unknown): string {
+  if (err instanceof ApiError) return err.message;
+  return 'Something went wrong. Please try again.';
 }
 
-export default function QueuesMonitor({
-  systemJobs,
-  onRetryJob,
-  onAddAuditLog
-}: QueuesMonitorProps) {
-  const [searchTerm, setSearchTerm] = useState('');
-  const [statusFilter, setStatusFilter] = useState('All');
-  
-  const [jobs, setJobs] = useState<SystemJob[]>([...systemJobs]);
+export default function QueuesMonitor() {
+  const [widget, setWidget] = useState<SystemHealthWidget | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [refreshKey, setRefreshKey] = useState(0);
 
-  const handleRetry = (jobId: string) => {
-    onRetryJob(jobId);
-    
-    // update local simulation status
-    setJobs(jobs.map(j => j.id === jobId ? { ...j, status: 'Running' as const } : j));
-    
-    setTimeout(() => {
-      setJobs(prev => prev.map(j => j.id === jobId ? { ...j, status: 'Completed' as const, runtimeMs: 145 } : j));
-    }, 2000);
+  useEffect(() => {
+    let cancelled = false;
+    async function load() {
+      setLoading(true);
+      setError('');
+      try {
+        const result = await dashboardApi.widget('system_health');
+        if (!cancelled) setWidget(result);
+      } catch (err) {
+        if (!cancelled) setError(errorMessage(err));
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+    load();
+    return () => { cancelled = true; };
+  }, [refreshKey]);
 
-    onAddAuditLog({
-      id: `AUD-${Math.floor(1000 + Math.random() * 9000)}`,
-      action: 'Retry Queue Job',
-      details: `Triggered manual retry for failed server queue job: ${jobId}`,
-      adminName: 'Super Admin',
-      timestamp: new Date().toISOString(),
-      status: 'Success'
-    });
-  };
-
-  const filteredJobs = jobs.filter(j => {
-    const matchesSearch = 
-      j.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      j.queue.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      j.id.toLowerCase().includes(searchTerm.toLowerCase());
-
-    const matchesStatus = statusFilter === 'All' || j.status === statusFilter;
-    return matchesSearch && matchesStatus;
-  });
+  const queueEntries = widget ? Object.entries(widget.queue_depths) : [];
+  const totalQueued = queueEntries.reduce((sum, [, count]) => sum + count, 0);
 
   return (
     <div className="space-y-6">
       <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-heading font-semibold tracking-tight">Active Redis Queue Monitor</h1>
-          <p className="text-sm text-muted-foreground">Monitor background jobs queues, verify runtime execution lags, and retry failed dispatch hooks.</p>
+          <h1 className="text-2xl font-heading font-semibold tracking-tight">Queue &amp; Backlog Monitor</h1>
+          <p className="text-sm text-muted-foreground">Aggregate counts straight off the database queue/failed-job tables — there is no per-job list or retry endpoint yet, so this reads counts only.</p>
         </div>
-      </div>
-
-      {/* Queue Metrics cards */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4 text-sm font-sans">
-        <div className="bg-card rounded-2xl p-6 shadow-sm">
-          <span className="text-xs text-muted-foreground uppercase font-bold">Active Jobs (Running)</span>
-          <div className="text-lg font-bold font-mono text-foreground mt-1 flex items-center gap-1.5">
-            <span className="size-2 rounded-full bg-emerald-500 animate-pulse" />
-            2 running
-          </div>
-        </div>
-        <div className="bg-card rounded-2xl p-6 shadow-sm">
-          <span className="text-xs text-muted-foreground uppercase font-bold">Pending lockups</span>
-          <div className="text-lg font-bold font-mono text-foreground mt-1">
-            0 pending
-          </div>
-        </div>
-        <div className="bg-card rounded-2xl p-6 shadow-sm">
-          <span className="text-xs text-muted-foreground uppercase font-bold">Completed (1 hr)</span>
-          <div className="text-lg font-bold font-mono text-primary mt-1">
-            1,240 jobs
-          </div>
-        </div>
-        <div className="bg-card rounded-2xl p-6 shadow-sm bg-rose-50/10 dark:bg-rose-950/5">
-          <span className="text-xs text-rose-600 uppercase font-bold">Failed Queue Lockups</span>
-          <div className="text-lg font-bold font-mono text-rose-600 mt-1 flex items-center gap-1">
-            {jobs.filter(j => j.status === 'Failed').length} errors
-          </div>
-        </div>
-      </div>
-
-      {/* Filter */}
-      <div className="bg-card rounded-2xl p-6 shadow-sm flex flex-col md:flex-row md:items-center gap-3">
-        <div className="relative flex-1">
-          <Search className="absolute left-3 top-2.5 size-4 text-muted-foreground" />
-          <input
-            type="text"
-            placeholder="Search active jobs by handler name, ID, or target queue..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-9 pr-4 py-2 border-none rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45"
-          />
-        </div>
-
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          className="text-sm border-none rounded-xl px-2.5 py-2 bg-muted/40 font-medium focus:outline-none focus:ring-2 focus:ring-primary/45 text-foreground"
+        <button
+          onClick={() => setRefreshKey(k => k + 1)}
+          disabled={loading}
+          className="bg-secondary hover:bg-muted text-foreground text-sm font-semibold px-4 py-2 rounded-xl shadow-sm transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
         >
-          <option value="All">All Job Statuses</option>
-          <option value="Running">Running</option>
-          <option value="Completed">Completed</option>
-          <option value="Failed">Failed</option>
-        </select>
+          <RefreshCw className={`size-4 ${loading ? 'animate-spin' : ''}`} />
+          Refresh
+        </button>
       </div>
 
-      {/* Job list table */}
-      <div className="bg-card rounded-2xl shadow-sm overflow-hidden max-w-4xl">
-        <div className="overflow-x-auto text-sm">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="bg-muted/40 border-none text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                <th className="p-4 w-12">Job ID</th>
-                <th className="p-4">Queue Name</th>
-                <th className="p-4">Job Handler</th>
-                <th className="p-4 text-right">Runtime Latency</th>
-                <th className="p-4">Date Dispatched</th>
-                <th className="p-4">Status</th>
-                <th className="p-4 text-center">Audit Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border font-sans font-medium text-foreground">
-              {filteredJobs.map(job => (
-                <tr key={job.id} className="hover:bg-muted/10 transition-all">
-                  <td className="p-4 font-mono text-muted-foreground">{job.id}</td>
-                  <td className="p-4 font-semibold">{job.queue}</td>
-                  <td className="p-4 font-mono text-foreground">{job.name}</td>
-                  <td className="p-4 text-right font-mono text-muted-foreground">
-                    {job.runtimeMs ? `${job.runtimeMs}ms` : '--'}
-                  </td>
-                  <td className="p-4 text-muted-foreground">{new Date(job.createdAt).toLocaleString()}</td>
-                  <td className="p-4">
-                    <span className={`inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full ${
-                      job.status === 'Completed' ? 'bg-emerald-50 text-emerald-700' :
-                      job.status === 'Running' ? 'bg-blue-50 text-blue-700 animate-pulse' : 'bg-rose-50 text-rose-700'
-                    }`}>
-                      {job.status}
-                    </span>
-                  </td>
-                  <td className="p-4 text-center">
-                    {job.status === 'Failed' ? (
-                      <button
-                        onClick={() => handleRetry(job.id)}
-                        className="bg-primary hover:bg-primary/95 text-primary-foreground font-bold text-sm px-2.5 py-1.5 rounded transition-all cursor-pointer inline-flex items-center gap-1 shadow-sm"
-                      >
-                        <RefreshCw className="size-3" />
-                        Retry Job
-                      </button>
-                    ) : (
-                      <span className="text-muted-foreground">-</span>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      {error && <div className="text-sm text-rose-500 font-semibold">{error}</div>}
+
+      {loading && !widget ? (
+        <div className="text-center py-16"><Loader2 className="size-6 animate-spin text-primary inline" /></div>
+      ) : widget ? (
+        <>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm font-sans">
+            <div className="bg-card rounded-2xl p-6 shadow-sm space-y-1">
+              <span className="text-xs text-muted-foreground uppercase font-bold flex items-center gap-1.5"><Cpu className="size-3.5" /> Queued Jobs</span>
+              <div className="text-lg font-bold font-mono text-foreground">{totalQueued.toLocaleString()}</div>
+            </div>
+            <div className={`rounded-2xl p-6 shadow-sm space-y-1 ${widget.failed_jobs > 0 ? 'bg-rose-50/40 dark:bg-rose-950/10' : 'bg-card'}`}>
+              <span className={`text-xs uppercase font-bold flex items-center gap-1.5 ${widget.failed_jobs > 0 ? 'text-rose-600' : 'text-muted-foreground'}`}><AlertTriangle className="size-3.5" /> Failed Jobs</span>
+              <div className={`text-lg font-bold font-mono ${widget.failed_jobs > 0 ? 'text-rose-600' : 'text-foreground'}`}>{widget.failed_jobs.toLocaleString()}</div>
+            </div>
+            <div className="bg-card rounded-2xl p-6 shadow-sm space-y-1">
+              <span className="text-xs text-muted-foreground uppercase font-bold flex items-center gap-1.5"><Inbox className="size-3.5" /> Webhook Backlog</span>
+              <div className="text-lg font-bold font-mono text-foreground">{widget.webhook_backlog.toLocaleString()}</div>
+            </div>
+          </div>
+
+          <div className="bg-card rounded-2xl shadow-sm overflow-hidden max-w-2xl">
+            <div className="p-4 bg-muted/20">
+              <h3 className="font-heading font-semibold text-xs text-muted-foreground uppercase tracking-wider">Depth by Queue</h3>
+            </div>
+            <div className="overflow-x-auto text-sm">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="bg-muted/40 border-none text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                    <th className="p-4">Queue</th>
+                    <th className="p-4 text-right pr-6">Depth</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border font-sans font-medium text-foreground">
+                  {queueEntries.length === 0 ? (
+                    <tr><td colSpan={2} className="p-8 text-center text-sm text-muted-foreground">No jobs currently queued.</td></tr>
+                  ) : (
+                    queueEntries.map(([queue, count]) => (
+                      <tr key={queue} className="hover:bg-muted/10 transition-all">
+                        <td className="p-4 font-mono">{queue}</td>
+                        <td className="p-4 text-right pr-6 font-mono font-bold">{count.toLocaleString()}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </>
+      ) : null}
     </div>
   );
 }

@@ -1,246 +1,355 @@
-import React, { useState } from 'react';
-import { 
-  Search, 
-  Plus, 
-  ExternalLink, 
-  Pause, 
-  Play, 
-  Archive, 
+import { useEffect, useState } from 'react';
+import {
+  Search,
+  Plus,
+  ExternalLink,
+  Pause,
+  Play,
+  XCircle,
+  Copy,
+  CalendarClock,
+  Users,
   Sparkles,
   X,
-  Trash2
+  Loader2,
+  ChevronLeft,
+  ChevronRight
 } from 'lucide-react';
-import type { Task, Advertiser, AuditLog } from '../types/admin';
+import type { AuditLog } from '../types/admin';
+import { ApiError } from '../lib/apiClient';
+import { taskApi, type TaskListItem, type TaskType, type TaskStatus } from '../lib/api/task';
+import { taskCategoryApi, type TaskCategory } from '../lib/api/taskCategory';
 
 interface TaskManagementProps {
-  tasks: Task[];
-  advertisers: Advertiser[];
-  onAddTask: (task: Task) => void;
-  onUpdateTask: (task: Task) => void;
   onAddAuditLog: (log: AuditLog) => void;
 }
 
-const PLATFORMS = [
-  'Instagram', 
-  'Twitter/X', 
-  'Facebook', 
-  'YouTube', 
-  'Telegram', 
-  'Website', 
-  'App Store', 
-  'Play Store'
-] as const;
+function errorMessage(err: unknown): string {
+  if (err instanceof ApiError) return err.message;
+  return 'Something went wrong. Please try again.';
+}
 
-const CATEGORIES = [
-  'Follow', 
-  'Like', 
-  'Comment', 
-  'Share', 
-  'Subscribe', 
-  'Download', 
-  'Visit', 
-  'Vote'
-] as const;
+function generateAuditId(): string {
+  return `AUD-${Math.floor(1000 + Math.random() * 9000)}`;
+}
 
-export default function TaskManagement({
-  tasks,
-  advertisers,
-  onAddTask,
-  onUpdateTask,
-  onAddAuditLog
-}: TaskManagementProps) {
-  const [activeSubView, setActiveSubView] = useState<'List' | 'Matrix'>('List');
+const TASK_TYPES: { value: TaskType; label: string }[] = [
+  { value: 'INSTAGRAM_FOLLOW', label: 'Instagram Follow' },
+  { value: 'INSTAGRAM_LIKE', label: 'Instagram Like' },
+  { value: 'TIKTOK_FOLLOW', label: 'TikTok Follow' },
+  { value: 'TELEGRAM_JOIN', label: 'Telegram Join' },
+  { value: 'YOUTUBE_SUBSCRIBE', label: 'YouTube Subscribe' },
+  { value: 'WEBSITE_VISIT', label: 'Website Visit' },
+  { value: 'APP_DOWNLOAD', label: 'App Download' },
+  { value: 'POLL_VOTE', label: 'Poll Vote' },
+  { value: 'SURVEY', label: 'Survey' },
+];
+
+const STATUS_OPTIONS: TaskStatus[] = ['DRAFT', 'SCHEDULED', 'LIVE', 'PAUSED', 'SLOTS_EXHAUSTED', 'EXPIRED', 'COMPLETED', 'CANCELLED'];
+
+function statusBadgeClasses(status: TaskStatus): string {
+  switch (status) {
+    case 'LIVE': return 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400';
+    case 'PAUSED': return 'bg-amber-50 text-amber-700 dark:bg-amber-950/30 dark:text-amber-400';
+    case 'CANCELLED': return 'bg-rose-50 text-rose-700 dark:bg-rose-950/30 dark:text-rose-400';
+    case 'DRAFT': case 'SCHEDULED': return 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-400';
+    default: return 'bg-muted text-muted-foreground';
+  }
+}
+
+export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
+  const [view, setView] = useState<'List' | 'Matrix'>('List');
+
+  // List state
+  const [tasks, setTasks] = useState<TaskListItem[]>([]);
+  const [pageInfo, setPageInfo] = useState<{ currentPage: number; lastPage: number; total: number } | null>(null);
+  const [page, setPage] = useState(1);
+  const perPage = 15;
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
   const [searchTerm, setSearchTerm] = useState('');
-  const [selectedPlatform, setSelectedPlatform] = useState<string>('All');
-  const [selectedStatus, setSelectedStatus] = useState<string>('All');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<TaskStatus | 'All'>('All');
+  const [typeFilter, setTypeFilter] = useState<TaskType | 'All'>('All');
+  const [categoryFilter, setCategoryFilter] = useState<string>('All');
 
-  // Creator drawer state
+  const [categories, setCategories] = useState<TaskCategory[]>([]);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [actionBusyUuid, setActionBusyUuid] = useState<string | null>(null);
+  const [actionMessage, setActionMessage] = useState('');
+
+  // Extend-expiry / raise-slots modal
+  const [fieldModal, setFieldModal] = useState<{ task: TaskListItem; kind: 'extend' | 'raise' } | null>(null);
+  const [fieldValue, setFieldValue] = useState('');
+  const [fieldBusy, setFieldBusy] = useState(false);
+  const [fieldError, setFieldError] = useState('');
+
+  // Matrix state
+  const [matrixTasks, setMatrixTasks] = useState<TaskListItem[]>([]);
+  const [matrixTotal, setMatrixTotal] = useState(0);
+  const [matrixLoading, setMatrixLoading] = useState(false);
+  const [matrixError, setMatrixError] = useState('');
+
+  // Create-task drawer
   const [isCreatorOpen, setIsCreatorOpen] = useState(false);
+  const [newCategoryUuid, setNewCategoryUuid] = useState('');
+  const [newType, setNewType] = useState<TaskType>('WEBSITE_VISIT');
   const [newTitle, setNewTitle] = useState('');
-  const [newDesc, setNewDesc] = useState('');
-  const [instructionsList, setInstructionsList] = useState<string[]>(['Click on the target link', 'Follow the account', 'Upload screenshot showing your profile handle']);
-  const [newInstruction, setNewInstruction] = useState('');
-  const [newPlatform, setNewPlatform] = useState<Task['platform']>('Instagram');
-  const [newCategory, setNewCategory] = useState<Task['category']>('Follow');
-  const [newReward, setNewReward] = useState('150');
-  const [newSlots, setNewSlots] = useState('200');
-  const [newTargetLink, setNewTargetLink] = useState('');
-  const [newVerificationType, setNewVerificationType] = useState<Task['verificationType']>('Manual');
-  const [newCountryTargeting, setNewCountryTargeting] = useState<Task['countryTargeting']>('Global');
-  const [newMaxTime, setNewMaxTime] = useState('45');
-  
-  // Verification proofs settings
-  const [proofScreenshot, setProofScreenshot] = useState(true);
-  const [proofHandle, setProofHandle] = useState(true);
-  const [proofUrl, setProofUrl] = useState(false);
-  const [proofTextDetail, setProofTextDetail] = useState('');
-
-  const [selectedSponsorId, setSelectedSponsorId] = useState(advertisers[0]?.id || '');
+  const [newInstructions, setNewInstructions] = useState('');
+  const [newTargetUrl, setNewTargetUrl] = useState('');
+  const [newRewardNaira, setNewRewardNaira] = useState('');
+  const [newTotalSlots, setNewTotalSlots] = useState('');
+  const [newMaxPerWorker, setNewMaxPerWorker] = useState('');
+  const [newExpiresAt, setNewExpiresAt] = useState('');
   const [creatorError, setCreatorError] = useState('');
+  const [creatorBusy, setCreatorBusy] = useState(false);
 
-  // Matrix calculator: platform x category active counts
-  const getMatrixCount = (platform: string, category: string) => {
-    return tasks.filter(
-      t => t.platform === platform && t.category === category && t.status === 'Active'
-    ).length;
-  };
+  useEffect(() => {
+    async function loadCategories() {
+      try {
+        const data = await taskCategoryApi.list();
+        setCategories(data);
+      } catch {
+        // category list failure is non-fatal for the task list itself
+      }
+    }
+    void loadCategories();
+  }, [refreshKey]);
 
-  // Filter tasks
-  const filteredTasks = tasks.filter(task => {
-    const matchesSearch = 
-      task.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      task.id.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      task.advertiserName.toLowerCase().includes(searchTerm.toLowerCase());
-    
-    const matchesPlatform = selectedPlatform === 'All' || task.platform === selectedPlatform;
-    const matchesStatus = selectedStatus === 'All' || task.status === selectedStatus;
+  // Debounce search
+  useEffect(() => {
+    const t = setTimeout(() => { setDebouncedSearch(searchTerm); setPage(1); }, 400);
+    return () => clearTimeout(t);
+  }, [searchTerm]);
 
-    return matchesSearch && matchesPlatform && matchesStatus;
-  });
+  useEffect(() => {
+    let cancelled = false;
+    async function load() {
+      setLoading(true);
+      setError('');
+      try {
+        const result = await taskApi.list({
+          search: debouncedSearch || undefined,
+          status: statusFilter === 'All' ? undefined : statusFilter,
+          type: typeFilter === 'All' ? undefined : typeFilter,
+          category_uuid: categoryFilter === 'All' ? undefined : categoryFilter,
+          page,
+          per_page: perPage,
+          sort: '-created_at',
+        });
+        if (!cancelled) {
+          setTasks(result.data);
+          setPageInfo(result.pageInfo);
+        }
+      } catch (err) {
+        if (!cancelled) setError(errorMessage(err));
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+    void load();
+    return () => { cancelled = true; };
+  }, [debouncedSearch, statusFilter, typeFilter, categoryFilter, page, refreshKey]);
 
-  // Action handlers
-  const handleToggleStatus = (task: Task) => {
-    let nextStatus: Task['status'] = 'Active';
-    if (task.status === 'Active') nextStatus = 'Paused';
-    if (task.status === 'Paused') nextStatus = 'Active';
+  // Matrix data: live tasks aggregated client-side by type x category
+  useEffect(() => {
+    if (view !== 'Matrix') return;
+    let cancelled = false;
+    async function load() {
+      setMatrixLoading(true);
+      setMatrixError('');
+      try {
+        const result = await taskApi.list({ status: 'LIVE', per_page: 100, sort: '-created_at' });
+        if (!cancelled) {
+          setMatrixTasks(result.data);
+          setMatrixTotal(result.pageInfo?.total ?? result.data.length);
+        }
+      } catch (err) {
+        if (!cancelled) setMatrixError(errorMessage(err));
+      } finally {
+        if (!cancelled) setMatrixLoading(false);
+      }
+    }
+    void load();
+    return () => { cancelled = true; };
+  }, [view, refreshKey]);
 
-    const updated = { ...task, status: nextStatus };
-    onUpdateTask(updated);
+  function getMatrixCount(type: TaskType, categoryUuid: string): number {
+    return matrixTasks.filter(t => t.type === type && t.category?.uuid === categoryUuid).length;
+  }
 
-    onAddAuditLog({
-      id: `AUD-${Math.floor(1000 + Math.random() * 9000)}`,
-      action: nextStatus === 'Paused' ? 'Pause Task' : 'Resume Task',
-      details: `${nextStatus === 'Paused' ? 'Paused' : 'Resumed'} campaign task: "${task.title}" (ID: ${task.id})`,
-      adminName: 'Super Admin',
-      timestamp: new Date().toISOString(),
-      status: 'Success'
-    });
-  };
+  async function runLifecycleAction(task: TaskListItem, kind: 'publish' | 'pause' | 'resume' | 'cancel' | 'duplicate') {
+    setActionBusyUuid(task.uuid);
+    setActionMessage('');
+    try {
+      let updated: TaskListItem;
+      switch (kind) {
+        case 'publish': updated = await taskApi.publish(task.uuid); break;
+        case 'pause': updated = await taskApi.pause(task.uuid); break;
+        case 'resume': updated = await taskApi.resume(task.uuid); break;
+        case 'cancel': updated = await taskApi.cancel(task.uuid); break;
+        case 'duplicate': updated = await taskApi.duplicate(task.uuid); break;
+      }
+      if (kind === 'duplicate') {
+        setActionMessage(`Duplicated as new draft: "${updated.title}"`);
+        onAddAuditLog({
+          id: generateAuditId(),
+          action: 'Duplicate Task',
+          details: `Duplicate Task on task "${task.title}" (${task.uuid}) — new draft ${updated.uuid}`,
+          adminName: 'Super Admin',
+          timestamp: new Date().toISOString(),
+          status: 'Success'
+        });
+        setRefreshKey(k => k + 1);
+      } else {
+        setTasks(prev => prev.map(t => t.uuid === task.uuid ? updated : t));
+        const label = kind.charAt(0).toUpperCase() + kind.slice(1) + ' Task';
+        onAddAuditLog({
+          id: generateAuditId(),
+          action: label,
+          details: `${label} on task "${task.title}" (${task.uuid})`,
+          adminName: 'Super Admin',
+          timestamp: new Date().toISOString(),
+          status: 'Success'
+        });
+      }
+    } catch (err) {
+      setActionMessage(errorMessage(err));
+    } finally {
+      setActionBusyUuid(null);
+      setTimeout(() => setActionMessage(''), 4000);
+    }
+  }
 
-  const handleArchiveTask = (task: Task) => {
-    const updated = { ...task, status: 'Archived' as const };
-    onUpdateTask(updated);
+  function openFieldModal(task: TaskListItem, kind: 'extend' | 'raise') {
+    setFieldModal({ task, kind });
+    setFieldValue(kind === 'raise' ? String(task.total_slots) : '');
+    setFieldError('');
+  }
 
-    onAddAuditLog({
-      id: `AUD-${Math.floor(1000 + Math.random() * 9000)}`,
-      action: 'Archive Task',
-      details: `Archived marketplace task: "${task.title}" (ID: ${task.id})`,
-      adminName: 'Super Admin',
-      timestamp: new Date().toISOString(),
-      status: 'Success'
-    });
-  };
+  async function submitFieldModal() {
+    if (!fieldModal) return;
+    const { task, kind } = fieldModal;
+    setFieldError('');
 
-  // Instruction list actions
-  const addInstruction = () => {
-    if (!newInstruction.trim()) return;
-    setInstructionsList([...instructionsList, newInstruction.trim()]);
-    setNewInstruction('');
-  };
+    if (kind === 'extend') {
+      if (!fieldValue) { setFieldError('Pick a new expiry date.'); return; }
+      setFieldBusy(true);
+      try {
+        const updated = await taskApi.extendExpiry(task.uuid, new Date(fieldValue).toISOString());
+        setTasks(prev => prev.map(t => t.uuid === task.uuid ? updated : t));
+        onAddAuditLog({
+          id: generateAuditId(),
+          action: 'Extend Task Expiry',
+          details: `Extend Task Expiry on task "${task.title}" (${task.uuid}) — new expiry ${fieldValue}`,
+          adminName: 'Super Admin',
+          timestamp: new Date().toISOString(),
+          status: 'Success'
+        });
+        setFieldModal(null);
+      } catch (err) {
+        setFieldError(errorMessage(err));
+      } finally {
+        setFieldBusy(false);
+      }
+    } else {
+      const slots = parseInt(fieldValue, 10);
+      if (!Number.isFinite(slots) || slots < 1) { setFieldError('Enter a valid total slot count.'); return; }
+      setFieldBusy(true);
+      try {
+        const updated = await taskApi.raiseSlots(task.uuid, slots);
+        setTasks(prev => prev.map(t => t.uuid === task.uuid ? updated : t));
+        onAddAuditLog({
+          id: generateAuditId(),
+          action: 'Raise Task Slots',
+          details: `Raise Task Slots on task "${task.title}" (${task.uuid}) — total slots now ${slots}`,
+          adminName: 'Super Admin',
+          timestamp: new Date().toISOString(),
+          status: 'Success'
+        });
+        setFieldModal(null);
+      } catch (err) {
+        setFieldError(errorMessage(err));
+      } finally {
+        setFieldBusy(false);
+      }
+    }
+  }
 
-  const removeInstruction = (index: number) => {
-    setInstructionsList(instructionsList.filter((_, idx) => idx !== index));
-  };
-
-  const handleCreateTaskSubmit = (e: React.FormEvent) => {
+  async function handleCreateTaskSubmit(e: React.FormEvent) {
     e.preventDefault();
     setCreatorError('');
 
-    if (!newTitle.trim()) { setCreatorError('Task Title is required'); return; }
-    if (!newDesc.trim()) { setCreatorError('Task Description is required'); return; }
-    if (instructionsList.length === 0) { setCreatorError('Provide at least one step instruction'); return; }
-    if (!newTargetLink.trim()) { setCreatorError('Campaign target link is required'); return; }
+    if (!newCategoryUuid) { setCreatorError('Select a category'); return; }
+    if (!newTitle.trim()) { setCreatorError('Title is required'); return; }
+    if (!newInstructions.trim()) { setCreatorError('Instructions are required'); return; }
+    if (!newTargetUrl.trim()) { setCreatorError('Target URL is required'); return; }
 
-    const rewardNum = parseFloat(newReward);
-    const slotsNum = parseInt(newSlots);
-    const maxTimeNum = parseInt(newMaxTime);
+    const rewardNaira = parseFloat(newRewardNaira);
+    const slots = parseInt(newTotalSlots, 10);
+    if (!Number.isFinite(rewardNaira) || rewardNaira <= 0) { setCreatorError('Invalid reward amount'); return; }
+    if (!Number.isFinite(slots) || slots <= 0) { setCreatorError('Invalid total slots'); return; }
 
-    if (isNaN(rewardNum) || rewardNum <= 0) { setCreatorError('Invalid reward amount per slot'); return; }
-    if (isNaN(slotsNum) || slotsNum <= 0) { setCreatorError('Invalid total slots budget'); return; }
-    if (isNaN(maxTimeNum) || maxTimeNum <= 0) { setCreatorError('Invalid execution time limit'); return; }
+    setCreatorBusy(true);
+    try {
+      const created = await taskApi.create({
+        category_uuid: newCategoryUuid,
+        type: newType,
+        title: newTitle.trim(),
+        instructions: newInstructions.trim(),
+        target_url: newTargetUrl.trim(),
+        reward_kobo: Math.round(rewardNaira * 100),
+        total_slots: slots,
+        max_per_worker: newMaxPerWorker.trim() ? parseInt(newMaxPerWorker, 10) : undefined,
+        expires_at: newExpiresAt ? new Date(newExpiresAt).toISOString() : undefined,
+      });
 
-    const sponsor = advertisers.find(a => a.id === selectedSponsorId);
-    if (!sponsor) { setCreatorError('Please select a valid advertiser sponsor'); return; }
+      onAddAuditLog({
+        id: generateAuditId(),
+        action: 'Create Task',
+        details: `Created new task: "${created.title}" (${created.uuid}). Reward: ${created.reward.formatted}. Slots: ${created.total_slots}`,
+        adminName: 'Super Admin',
+        timestamp: new Date().toISOString(),
+        status: 'Success'
+      });
 
-    const newTask: Task = {
-      id: `TSK-${Math.floor(100000 + Math.random() * 900000)}`,
-      title: newTitle,
-      description: newDesc,
-      instructions: instructionsList,
-      platform: newPlatform,
-      category: newCategory,
-      reward: rewardNum,
-      slotsAssigned: 0,
-      slotsCompleted: 0,
-      slotsTotal: slotsNum,
-      verificationType: newVerificationType,
-      status: 'Active',
-      targetLink: newTargetLink,
-      countryTargeting: newCountryTargeting,
-      maxExecutionTime: maxTimeNum,
-      requiredProofs: {
-        screenshot: proofScreenshot,
-        profileHandle: proofHandle,
-        exactUrl: proofUrl,
-        textDetail: proofTextDetail || undefined
-      },
-      advertiserId: sponsor.id,
-      advertiserName: sponsor.name
-    };
-
-    onAddTask(newTask);
-
-    onAddAuditLog({
-      id: `AUD-${Math.floor(1000 + Math.random() * 9000)}`,
-      action: 'Create Custom Task',
-      details: `Created new custom task: "${newTask.title}" for sponsor ${sponsor.name}. Payout: ₦${newTask.reward}. Slots: ${newTask.slotsTotal}`,
-      adminName: 'Super Admin',
-      timestamp: new Date().toISOString(),
-      status: 'Success'
-    });
-
-    // Reset fields & close
-    setNewTitle('');
-    setNewDesc('');
-    setInstructionsList(['Click on the target link', 'Follow the account', 'Upload screenshot showing your profile handle']);
-    setNewTargetLink('');
-    setNewReward('150');
-    setNewSlots('200');
-    setProofScreenshot(true);
-    setProofHandle(true);
-    setProofUrl(false);
-    setProofTextDetail('');
-    setIsCreatorOpen(false);
-  };
+      setNewCategoryUuid('');
+      setNewType('WEBSITE_VISIT');
+      setNewTitle('');
+      setNewInstructions('');
+      setNewTargetUrl('');
+      setNewRewardNaira('');
+      setNewTotalSlots('');
+      setNewMaxPerWorker('');
+      setNewExpiresAt('');
+      setIsCreatorOpen(false);
+      setRefreshKey(k => k + 1);
+    } catch (err) {
+      setCreatorError(errorMessage(err));
+    } finally {
+      setCreatorBusy(false);
+    }
+  }
 
   return (
     <div className="space-y-6">
-      {/* Header and Controls */}
       <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-heading font-semibold tracking-tight">Task Matrix & Marketplace</h1>
-          <p className="text-sm text-muted-foreground">Monitor categories routing counts, audit live slot budgets, and configure proof requirements.</p>
+          <h1 className="text-2xl font-heading font-semibold tracking-tight">Task Marketplace</h1>
+          <p className="text-sm text-muted-foreground">Manage task listings, lifecycle actions, and routing categories.</p>
         </div>
         <div className="flex items-center gap-3 self-stretch md:self-auto">
-          {/* Sub Navigation */}
           <div className="flex bg-card border-none p-0.5 rounded-xl shadow-sm">
             <button
-              onClick={() => setActiveSubView('List')}
-              className={`px-3 py-1.5 text-sm font-semibold rounded-md transition-all ${
-                activeSubView === 'List' 
-                  ? 'bg-primary text-primary-foreground shadow-sm' 
-                  : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-              }`}
+              onClick={() => setView('List')}
+              className={`px-3 py-1.5 text-sm font-semibold rounded-md transition-all cursor-pointer border-none ${view === 'List' ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}
             >
               Task Listing
             </button>
             <button
-              onClick={() => setActiveSubView('Matrix')}
-              className={`px-3 py-1.5 text-sm font-semibold rounded-md transition-all ${
-                activeSubView === 'Matrix' 
-                  ? 'bg-primary text-primary-foreground shadow-sm' 
-                  : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-              }`}
+              onClick={() => setView('Matrix')}
+              className={`px-3 py-1.5 text-sm font-semibold rounded-md transition-all cursor-pointer border-none ${view === 'Matrix' ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}
             >
               Routing Matrix
             </button>
@@ -248,7 +357,7 @@ export default function TaskManagement({
 
           <button
             onClick={() => setIsCreatorOpen(true)}
-            className="bg-primary hover:bg-primary/80 text-primary-foreground font-semibold rounded-xl px-4 py-2 text-sm flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
+            className="bg-primary hover:bg-primary/80 text-primary-foreground font-semibold rounded-xl px-4 py-2 text-sm flex items-center gap-1.5 shadow-sm transition-all cursor-pointer border-none"
           >
             <Plus className="size-4" />
             Create Task
@@ -256,161 +365,146 @@ export default function TaskManagement({
         </div>
       </div>
 
-      {activeSubView === 'List' ? (
+      {actionMessage && (
+        <div className="bg-emerald-50/80 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-400 rounded-xl p-3 text-sm font-semibold">
+          {actionMessage}
+        </div>
+      )}
+
+      {view === 'List' ? (
         <div className="space-y-4">
-          {/* Filters Bar */}
           <div className="bg-card rounded-2xl p-6 shadow-sm flex flex-col md:flex-row md:items-center gap-3">
-            {/* Search */}
             <div className="relative flex-1">
               <Search className="absolute left-3 top-2.5 size-4 text-muted-foreground" />
               <input
                 type="text"
-                placeholder="Search tasks by campaign title, advertiser sponsor..."
+                placeholder="Search tasks by title..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 className="w-full pl-9 pr-4 py-2 border-none rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 placeholder-muted-foreground/60 transition-all"
               />
             </div>
 
-            {/* Platform Selection */}
             <select
-              value={selectedPlatform}
-              onChange={(e) => setSelectedPlatform(e.target.value)}
+              value={typeFilter}
+              onChange={(e) => { setTypeFilter(e.target.value as TaskType | 'All'); setPage(1); }}
               className="text-sm border-none rounded-xl px-2.5 py-2 bg-muted/40 font-medium focus:outline-none focus:ring-2 focus:ring-primary/45 text-foreground"
             >
-              <option value="All">All Platforms</option>
-              {PLATFORMS.map(p => <option key={p} value={p}>{p}</option>)}
+              <option value="All">All Types</option>
+              {TASK_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
             </select>
 
-            {/* Status Selection */}
             <select
-              value={selectedStatus}
-              onChange={(e) => setSelectedStatus(e.target.value)}
+              value={categoryFilter}
+              onChange={(e) => { setCategoryFilter(e.target.value); setPage(1); }}
+              className="text-sm border-none rounded-xl px-2.5 py-2 bg-muted/40 font-medium focus:outline-none focus:ring-2 focus:ring-primary/45 text-foreground"
+            >
+              <option value="All">All Categories</option>
+              {categories.map(c => <option key={c.uuid} value={c.uuid}>{c.name}</option>)}
+            </select>
+
+            <select
+              value={statusFilter}
+              onChange={(e) => { setStatusFilter(e.target.value as TaskStatus | 'All'); setPage(1); }}
               className="text-sm border-none rounded-xl px-2.5 py-2 bg-muted/40 font-medium focus:outline-none focus:ring-2 focus:ring-primary/45 text-foreground"
             >
               <option value="All">All Statuses</option>
-              <option value="Active">Active</option>
-              <option value="Paused">Paused</option>
-              <option value="Completed">Completed</option>
-              <option value="Draft">Draft</option>
-              <option value="Archived">Archived</option>
+              {STATUS_OPTIONS.map(s => <option key={s} value={s}>{s}</option>)}
             </select>
           </div>
 
-          {/* Directory Listings Table */}
+          {error && <div className="text-sm text-rose-500 font-semibold">{error}</div>}
+
           <div className="bg-card rounded-2xl shadow-sm overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="bg-muted/40 border-none text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                    <th className="p-4">Campaign Info</th>
-                    <th className="p-4 text-center">Platform/Category</th>
-                    <th className="p-4 text-right">Payout Reward</th>
-                    <th className="p-4 text-center">Fulfillment Slots</th>
-                    <th className="p-4 text-center">Verification Mode</th>
+                    <th className="p-4">Task Info</th>
+                    <th className="p-4 text-center">Type / Category</th>
+                    <th className="p-4 text-right">Reward</th>
+                    <th className="p-4 text-center">Slots</th>
                     <th className="p-4 text-center">Status</th>
                     <th className="p-4 text-center">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {filteredTasks.length === 0 ? (
+                  {loading ? (
+                    <tr><td colSpan={6} className="p-8 text-center"><Loader2 className="size-5 animate-spin text-primary inline" /></td></tr>
+                  ) : tasks.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="p-8 text-center text-sm text-muted-foreground">
-                        No campaign listings found matching filters.
+                      <td colSpan={6} className="p-8 text-center text-sm text-muted-foreground">
+                        No tasks found matching filters.
                       </td>
                     </tr>
                   ) : (
-                    filteredTasks.map(task => (
-                      <tr key={task.id} className="hover:bg-muted/20 transition-all">
+                    tasks.map(task => (
+                      <tr key={task.uuid} className="hover:bg-muted/20 transition-all">
                         <td className="p-4">
                           <div className="max-w-xs md:max-w-sm">
-                            <span className="font-semibold text-sm text-foreground block truncate" title={task.title}>
-                              {task.title}
-                            </span>
-                            <div className="flex items-center gap-1.5 text-sm text-muted-foreground mt-0.5">
-                              <span className="font-mono text-xs">{task.id}</span>
-                              <span>•</span>
-                              <span className="truncate">{task.advertiserName}</span>
-                            </div>
+                            <span className="font-semibold text-sm text-foreground block truncate" title={task.title}>{task.title}</span>
+                            <span className="text-xs text-muted-foreground font-mono">{task.uuid.slice(0, 8)}</span>
                           </div>
                         </td>
                         <td className="p-4 text-center">
                           <div className="inline-flex flex-col items-center">
-                            <span className="bg-secondary text-secondary-foreground text-xs font-semibold px-2 py-0.5 rounded border border-secondary">
-                              {task.platform}
-                            </span>
-                            <span className="text-xs text-muted-foreground font-medium mt-1 uppercase tracking-wide">
-                              {task.category}
-                            </span>
+                            <span className="bg-secondary text-secondary-foreground text-xs font-semibold px-2 py-0.5 rounded border border-secondary">{task.type}</span>
+                            <span className="text-xs text-muted-foreground font-medium mt-1">{task.category?.name ?? '—'}</span>
                           </div>
                         </td>
                         <td className="p-4 text-right">
-                          <span className="font-bold text-sm font-mono text-foreground">
-                            ₦{task.reward}
-                          </span>
+                          <span className="font-bold text-sm font-mono text-foreground">{task.reward.formatted}</span>
                         </td>
                         <td className="p-4">
-                          <div className="max-w-[120px] mx-auto space-y-1">
+                          <div className="max-w-30 mx-auto space-y-1">
                             <div className="flex justify-between text-sm text-muted-foreground">
-                              <span>{task.slotsCompleted}/{task.slotsTotal} filled</span>
-                              <span>{Math.round((task.slotsCompleted / task.slotsTotal) * 100)}%</span>
+                              <span>{task.slots_taken}/{task.total_slots}</span>
+                              <span>{Math.round((task.slots_taken / task.total_slots) * 100)}%</span>
                             </div>
                             <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-1.5 overflow-hidden">
-                              <div 
-                                className="bg-primary h-full transition-all duration-500" 
-                                style={{ width: `${(task.slotsCompleted / task.slotsTotal) * 100}%` }}
-                              />
+                              <div className="bg-primary h-full transition-all duration-500" style={{ width: `${Math.min(100, (task.slots_taken / task.total_slots) * 100)}%` }} />
                             </div>
                           </div>
                         </td>
                         <td className="p-4 text-center">
-                          <span className={`inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded border ${
-                            task.verificationType === 'Automated' 
-                              ? 'bg-blue-50 text-blue-700 border-blue-100 dark:bg-blue-950/20 dark:text-blue-400' 
-                              : 'bg-amber-50 text-amber-700 border-amber-100 dark:bg-amber-950/20 dark:text-amber-400'
-                          }`}>
-                            {task.verificationType === 'Automated' ? 'Automated API' : 'Manual Upload'}
-                          </span>
-                        </td>
-                        <td className="p-4 text-center">
-                          <span className={`inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full ${
-                            task.status === 'Active' 
-                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-100 dark:bg-emerald-950/20' 
-                              : task.status === 'Paused' 
-                              ? 'bg-amber-50 text-amber-700 border border-amber-100 dark:bg-amber-950/20' 
-                              : 'bg-slate-100 text-slate-700 border-none dark:bg-slate-800 dark:text-slate-400'
-                          }`}>
-                            <span className={`size-1.5 rounded-full ${task.status === 'Active' ? 'bg-emerald-500' : task.status === 'Paused' ? 'bg-amber-500' : 'bg-slate-400'}`} />
-                            {task.status}
-                          </span>
+                          <span className={`inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full ${statusBadgeClasses(task.status)}`}>{task.status}</span>
                         </td>
                         <td className="p-4" onClick={(e) => e.stopPropagation()}>
-                          <div className="flex gap-1.5 justify-center">
-                            {task.status !== 'Completed' && task.status !== 'Archived' && (
-                              <button
-                                onClick={() => handleToggleStatus(task)}
-                                title={task.status === 'Active' ? 'Pause Campaign' : 'Resume Campaign'}
-                                className="p-1.5 hover:bg-muted text-muted-foreground hover:text-foreground rounded transition-all"
-                              >
-                                {task.status === 'Active' ? <Pause className="size-3.5" /> : <Play className="size-3.5" />}
+                          <div className="flex gap-1 justify-center flex-wrap">
+                            {(task.status === 'DRAFT' || task.status === 'SCHEDULED') && (
+                              <button onClick={() => void runLifecycleAction(task, 'publish')} disabled={actionBusyUuid === task.uuid} title="Publish" className="p-1.5 hover:bg-emerald-50 dark:hover:bg-emerald-950/20 text-emerald-600 rounded transition-all border-none disabled:opacity-40 cursor-pointer">
+                                <Play className="size-3.5" />
                               </button>
                             )}
-                            {task.status !== 'Archived' && (
-                              <button
-                                onClick={() => handleArchiveTask(task)}
-                                title="Archive Campaign"
-                                className="p-1.5 hover:bg-rose-50 hover:text-rose-600 rounded transition-all dark:hover:bg-rose-950/20"
-                              >
-                                <Archive className="size-3.5" />
+                            {task.status === 'LIVE' && (
+                              <button onClick={() => void runLifecycleAction(task, 'pause')} disabled={actionBusyUuid === task.uuid} title="Pause" className="p-1.5 hover:bg-amber-50 dark:hover:bg-amber-950/20 text-amber-600 rounded transition-all border-none disabled:opacity-40 cursor-pointer">
+                                <Pause className="size-3.5" />
                               </button>
                             )}
-                            <a 
-                              href={task.targetLink} 
-                              target="_blank" 
-                              rel="noreferrer" 
-                              title="Open Target Link" 
-                              className="p-1.5 hover:bg-muted text-primary rounded transition-all"
-                            >
+                            {(task.status === 'PAUSED' || task.status === 'SLOTS_EXHAUSTED') && (
+                              <button onClick={() => void runLifecycleAction(task, 'resume')} disabled={actionBusyUuid === task.uuid} title="Resume" className="p-1.5 hover:bg-emerald-50 dark:hover:bg-emerald-950/20 text-emerald-600 rounded transition-all border-none disabled:opacity-40 cursor-pointer">
+                                <Play className="size-3.5" />
+                              </button>
+                            )}
+                            {task.status !== 'COMPLETED' && task.status !== 'CANCELLED' && (
+                              <button onClick={() => void runLifecycleAction(task, 'cancel')} disabled={actionBusyUuid === task.uuid} title="Cancel" className="p-1.5 hover:bg-rose-50 dark:hover:bg-rose-950/20 text-rose-600 rounded transition-all border-none disabled:opacity-40 cursor-pointer">
+                                <XCircle className="size-3.5" />
+                              </button>
+                            )}
+                            <button onClick={() => void runLifecycleAction(task, 'duplicate')} disabled={actionBusyUuid === task.uuid} title="Duplicate as draft" className="p-1.5 hover:bg-muted text-muted-foreground hover:text-foreground rounded transition-all border-none disabled:opacity-40 cursor-pointer">
+                              <Copy className="size-3.5" />
+                            </button>
+                            {task.status !== 'COMPLETED' && task.status !== 'CANCELLED' && (
+                              <>
+                                <button onClick={() => openFieldModal(task, 'extend')} title="Extend expiry" className="p-1.5 hover:bg-muted text-muted-foreground hover:text-foreground rounded transition-all border-none cursor-pointer">
+                                  <CalendarClock className="size-3.5" />
+                                </button>
+                                <button onClick={() => openFieldModal(task, 'raise')} title="Raise slots" className="p-1.5 hover:bg-muted text-muted-foreground hover:text-foreground rounded transition-all border-none cursor-pointer">
+                                  <Users className="size-3.5" />
+                                </button>
+                              </>
+                            )}
+                            <a href={task.target_url} target="_blank" rel="noreferrer" title="Open Target Link" className="p-1.5 hover:bg-muted text-primary rounded transition-all">
                               <ExternalLink className="size-3.5" />
                             </a>
                           </div>
@@ -422,102 +516,159 @@ export default function TaskManagement({
               </table>
             </div>
           </div>
+
+          {pageInfo && pageInfo.lastPage > 1 && (
+            <div className="bg-card rounded-2xl shadow-sm px-5 py-4 flex items-center justify-between text-sm">
+              <span className="text-muted-foreground">
+                Page <strong className="text-foreground">{pageInfo.currentPage}</strong> of <strong className="text-foreground">{pageInfo.lastPage}</strong> — <strong className="text-foreground">{pageInfo.total}</strong> tasks
+              </span>
+              <div className="flex gap-1.5">
+                <button disabled={page === 1} onClick={() => setPage(p => p - 1)} className="bg-muted hover:bg-muted/80 text-foreground rounded-xl px-4 py-2 disabled:opacity-40 font-semibold transition-all border-none cursor-pointer flex items-center gap-1">
+                  <ChevronLeft className="size-4" /> Previous
+                </button>
+                <button disabled={page === pageInfo.lastPage} onClick={() => setPage(p => p + 1)} className="bg-muted hover:bg-muted/80 text-foreground rounded-xl px-4 py-2 disabled:opacity-40 font-semibold transition-all border-none cursor-pointer flex items-center gap-1">
+                  Next <ChevronRight className="size-4" />
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       ) : (
-        /* Categories vs Platforms matrix view */
         <div className="space-y-4">
           <div className="bg-card rounded-2xl p-6 shadow-sm space-y-4">
             <div>
-              <h2 className="text-sm font-semibold text-foreground">Operational Category Matrix</h2>
+              <h2 className="text-sm font-semibold text-foreground">Type × Category Routing Matrix</h2>
               <p className="text-sm text-muted-foreground mt-1">
-                Visual distribution grid showing active tasks routed under each Platform and Category intersection.
+                Live task counts by task type and category{matrixTotal > matrixTasks.length ? ` (sample of ${matrixTasks.length} of ${matrixTotal} live tasks)` : ''}.
               </p>
             </div>
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-none rounded-xl overflow-hidden">
-                <thead>
-                  <tr className="bg-muted/40 border-none text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                    <th className="p-4">Platform</th>
-                    {CATEGORIES.map(cat => <th key={cat} className="p-4 text-center">{cat}</th>)}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border font-mono text-sm">
-                  {PLATFORMS.map(plat => (
-                    <tr key={plat} className="hover:bg-muted/10 transition-all">
-                      <td className="p-4 font-sans font-bold text-sm bg-muted/10 text-foreground border-r border-border/50 shrink-0">
-                        {plat}
-                      </td>
-                      {CATEGORIES.map(cat => {
-                        const count = getMatrixCount(plat, cat);
-                        return (
-                          <td key={cat} className="p-4 text-center">
-                            {count > 0 ? (
-                              <span className="inline-flex size-6 items-center justify-center rounded-full bg-primary/10 border border-primary/20 text-primary font-bold">
-                                {count}
-                              </span>
-                            ) : (
-                              <span className="text-muted-foreground/30">-</span>
-                            )}
-                          </td>
-                        );
-                      })}
+            {matrixError && <div className="text-sm text-rose-500 font-semibold">{matrixError}</div>}
+
+            {matrixLoading ? (
+              <div className="flex justify-center py-10"><Loader2 className="size-6 animate-spin text-primary" /></div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-none rounded-xl overflow-hidden">
+                  <thead>
+                    <tr className="bg-muted/40 border-none text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                      <th className="p-4">Type</th>
+                      {categories.map(c => <th key={c.uuid} className="p-4 text-center">{c.name}</th>)}
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-border font-mono text-sm">
+                    {TASK_TYPES.map(t => (
+                      <tr key={t.value} className="hover:bg-muted/10 transition-all">
+                        <td className="p-4 font-sans font-bold text-sm bg-muted/10 text-foreground border-r border-border/50 shrink-0">{t.label}</td>
+                        {categories.map(c => {
+                          const count = getMatrixCount(t.value, c.uuid);
+                          return (
+                            <td key={c.uuid} className="p-4 text-center">
+                              {count > 0 ? (
+                                <span className="inline-flex size-6 items-center justify-center rounded-full bg-primary/10 border border-primary/20 text-primary font-bold">{count}</span>
+                              ) : (
+                                <span className="text-muted-foreground/30">-</span>
+                              )}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Extend-expiry / Raise-slots modal */}
+      {fieldModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden">
+          <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-xs" onClick={() => setFieldModal(null)} />
+          <div className="bg-card rounded-2xl shadow-xl w-full max-w-sm p-6 relative z-10 mx-4">
+            <h3 className="text-base font-heading font-semibold text-foreground mb-1">
+              {fieldModal.kind === 'extend' ? 'Extend Task Expiry' : 'Raise Total Slots'}
+            </h3>
+            <p className="text-sm text-muted-foreground mb-4 truncate">{fieldModal.task.title}</p>
+            {fieldModal.kind === 'extend' ? (
+              <input
+                type="datetime-local"
+                value={fieldValue}
+                onChange={(e) => setFieldValue(e.target.value)}
+                className="w-full border-none p-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45"
+              />
+            ) : (
+              <input
+                type="number"
+                min={1}
+                value={fieldValue}
+                onChange={(e) => setFieldValue(e.target.value)}
+                className="w-full border-none p-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 font-mono"
+              />
+            )}
+            {fieldError && <div className="text-sm text-rose-500 font-semibold mt-2">{fieldError}</div>}
+            <div className="flex gap-2 justify-end pt-4">
+              <button onClick={() => setFieldModal(null)} className="bg-card border-none hover:bg-muted text-foreground text-sm font-semibold px-4 py-2 rounded-xl transition-all cursor-pointer">Cancel</button>
+              <button onClick={() => void submitFieldModal()} disabled={fieldBusy} className="bg-primary hover:bg-primary/95 text-primary-foreground text-sm font-bold px-4 py-2 rounded-xl shadow-sm transition-all cursor-pointer disabled:opacity-40 flex items-center gap-1.5">
+                {fieldBusy && <Loader2 className="size-3.5 animate-spin" />}
+                Apply
+              </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* Task Creator Form (Sliding Drawer Overlay) */}
+      {/* Task Creator Drawer */}
       {isCreatorOpen && (
-        <div className="fixed inset-0 z-50 overflow-hidden" aria-labelledby="slide-over-title" role="dialog" aria-modal="true">
+        <div className="fixed inset-0 z-50 overflow-hidden" role="dialog" aria-modal="true">
           <div className="absolute inset-0 overflow-hidden">
             <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-xs transition-opacity" onClick={() => setIsCreatorOpen(false)} />
-            
+
             <div className="pointer-events-none fixed inset-y-0 right-0 flex max-w-full pl-10">
               <div className="pointer-events-auto w-full max-w-lg transform transition-all duration-300 ease-in-out bg-card shadow-2xl flex flex-col justify-between rounded-l-3xl">
-                
-                {/* Header */}
+
                 <div className="px-6 py-5 bg-muted/20 flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <Sparkles className="size-5 text-primary" />
-                    <h2 className="text-base font-heading font-semibold text-foreground">Create Custom Marketplace Task</h2>
+                    <h2 className="text-base font-heading font-semibold text-foreground">Create Task</h2>
                   </div>
-                  <button onClick={() => setIsCreatorOpen(false)} className="p-1 text-muted-foreground hover:text-foreground rounded hover:bg-muted transition-all">
+                  <button onClick={() => setIsCreatorOpen(false)} className="p-1 text-muted-foreground hover:text-foreground rounded hover:bg-muted transition-all border-none">
                     <X className="size-5" />
                   </button>
                 </div>
 
-                {/* Form Contents */}
-                <form onSubmit={handleCreateTaskSubmit} className="flex-1 overflow-y-auto px-6 py-6 space-y-6">
+                <form onSubmit={handleCreateTaskSubmit} className="flex-1 overflow-y-auto px-6 py-6 space-y-5">
                   {creatorError && (
-                    <div className="bg-rose-50 border border-rose-200 text-rose-800 text-sm font-semibold rounded-xl p-3">
-                      {creatorError}
-                    </div>
+                    <div className="bg-rose-50 dark:bg-rose-950/20 text-rose-800 dark:text-rose-400 text-sm font-semibold rounded-xl p-3">{creatorError}</div>
                   )}
 
-                  {/* Sponsor selector */}
-                  <div className="space-y-1">
-                    <label className="text-xs font-semibold text-muted-foreground uppercase">Funding Advertiser Sponsor</label>
-                    <select
-                      value={selectedSponsorId}
-                      onChange={(e) => setSelectedSponsorId(e.target.value)}
-                      className="w-full border-none px-3 py-2 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45"
-                    >
-                      {advertisers.map(adv => (
-                        <option key={adv.id} value={adv.id}>
-                          {adv.name} (Budget: ₦{adv.balance.toLocaleString()})
-                        </option>
-                      ))}
-                    </select>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <label className="text-xs font-semibold text-muted-foreground uppercase">Category</label>
+                      <select
+                        value={newCategoryUuid}
+                        onChange={(e) => setNewCategoryUuid(e.target.value)}
+                        className="w-full border-none px-3 py-2 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45"
+                      >
+                        <option value="">Select category…</option>
+                        {categories.filter(c => c.is_active).map(c => <option key={c.uuid} value={c.uuid}>{c.name}</option>)}
+                      </select>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-xs font-semibold text-muted-foreground uppercase">Task Type</label>
+                      <select
+                        value={newType}
+                        onChange={(e) => setNewType(e.target.value as TaskType)}
+                        className="w-full border-none px-3 py-2 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45"
+                      >
+                        {TASK_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
+                      </select>
+                    </div>
                   </div>
 
-                  {/* Title & Desc */}
                   <div className="space-y-1">
-                    <label className="text-xs font-semibold text-muted-foreground uppercase">Task Listing Title</label>
+                    <label className="text-xs font-semibold text-muted-foreground uppercase">Title</label>
                     <input
                       type="text"
                       placeholder="e.g. Subscribe to TaskFarm YouTube Channel"
@@ -528,213 +679,81 @@ export default function TaskManagement({
                   </div>
 
                   <div className="space-y-1">
-                    <label className="text-xs font-semibold text-muted-foreground uppercase">Task Marketplace Description</label>
+                    <label className="text-xs font-semibold text-muted-foreground uppercase">Instructions</label>
                     <textarea
-                      placeholder="Give details about why workers should complete this campaign."
-                      value={newDesc}
-                      onChange={(e) => setNewDesc(e.target.value)}
-                      rows={2}
+                      placeholder="Step-by-step instructions for the worker."
+                      value={newInstructions}
+                      onChange={(e) => setNewInstructions(e.target.value)}
+                      rows={4}
                       className="w-full border-none p-3 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45"
                     />
                   </div>
 
-                  {/* Platforms matrix & Categories */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div className="space-y-1">
-                      <label className="text-xs font-semibold text-muted-foreground uppercase">Target Platform</label>
-                      <select
-                        value={newPlatform}
-                        onChange={(e) => setNewPlatform(e.target.value as Task['platform'])}
-                        className="w-full border-none px-3 py-2 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45"
-                      >
-                        {PLATFORMS.map(p => <option key={p} value={p}>{p}</option>)}
-                      </select>
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-xs font-semibold text-muted-foreground uppercase">Category Action</label>
-                      <select
-                        value={newCategory}
-                        onChange={(e) => setNewCategory(e.target.value as Task['category'])}
-                        className="w-full border-none px-3 py-2 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45"
-                      >
-                        {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
-                      </select>
-                    </div>
-                  </div>
-
-                  {/* Target Link */}
                   <div className="space-y-1">
-                    <label className="text-xs font-semibold text-muted-foreground uppercase">Campaign Target URL</label>
+                    <label className="text-xs font-semibold text-muted-foreground uppercase">Target URL</label>
                     <input
                       type="url"
                       placeholder="e.g. https://youtube.com/c/taskfarm"
-                      value={newTargetLink}
-                      onChange={(e) => setNewTargetLink(e.target.value)}
+                      value={newTargetUrl}
+                      onChange={(e) => setNewTargetUrl(e.target.value)}
                       className="w-full border-none px-3 py-2 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 font-mono"
                     />
                   </div>
 
-                  {/* Payout & Slots */}
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div className="space-y-1">
-                      <label className="text-xs font-semibold text-muted-foreground uppercase">Reward/Slot (₦)</label>
+                      <label className="text-xs font-semibold text-muted-foreground uppercase">Reward (₦)</label>
                       <input
                         type="number"
-                        value={newReward}
-                        onChange={(e) => setNewReward(e.target.value)}
+                        value={newRewardNaira}
+                        onChange={(e) => setNewRewardNaira(e.target.value)}
                         className="w-full border-none px-3 py-2 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 font-mono"
                       />
                     </div>
                     <div className="space-y-1">
-                      <label className="text-xs font-semibold text-muted-foreground uppercase">Slot Budget</label>
+                      <label className="text-xs font-semibold text-muted-foreground uppercase">Total Slots</label>
                       <input
                         type="number"
-                        value={newSlots}
-                        onChange={(e) => setNewSlots(e.target.value)}
+                        value={newTotalSlots}
+                        onChange={(e) => setNewTotalSlots(e.target.value)}
                         className="w-full border-none px-3 py-2 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 font-mono"
                       />
                     </div>
                     <div className="space-y-1">
-                      <label className="text-xs font-semibold text-muted-foreground uppercase">Time Limit (Mins)</label>
+                      <label className="text-xs font-semibold text-muted-foreground uppercase">Max/Worker</label>
                       <input
                         type="number"
-                        value={newMaxTime}
-                        onChange={(e) => setNewMaxTime(e.target.value)}
+                        placeholder="1"
+                        value={newMaxPerWorker}
+                        onChange={(e) => setNewMaxPerWorker(e.target.value)}
                         className="w-full border-none px-3 py-2 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 font-mono"
                       />
                     </div>
                   </div>
 
-                  {/* Verification & Targeting */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div className="space-y-1">
-                      <label className="text-xs font-semibold text-muted-foreground uppercase">Verification Mode</label>
-                      <select
-                        value={newVerificationType}
-                        onChange={(e) => setNewVerificationType(e.target.value as Task['verificationType'])}
-                        className="w-full border-none px-3 py-2 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45"
-                      >
-                        <option value="Manual">Manual Screenshot Review</option>
-                        <option value="Automated">Automated Bot Checking</option>
-                      </select>
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-xs font-semibold text-muted-foreground uppercase">Target Location</label>
-                      <select
-                        value={newCountryTargeting}
-                        onChange={(e) => setNewCountryTargeting(e.target.value as Task['countryTargeting'])}
-                        className="w-full border-none px-3 py-2 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45"
-                      >
-                        <option value="Global">Global Marketplace</option>
-                        <option value="Nigeria">Nigeria 🇳🇬</option>
-                        <option value="India">India 🇮🇳</option>
-                        <option value="United States">United States 🇺🇸</option>
-                        <option value="United Kingdom">United Kingdom 🇬🇧</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  {/* Step-by-Step Instructions Config */}
-                  <div className="rounded-2xl p-6 bg-muted/5 space-y-3">
-                    <label className="text-xs font-semibold text-muted-foreground uppercase block">Config step instructions</label>
-                    <div className="flex gap-2">
-                      <input
-                        type="text"
-                        placeholder="Add instructional step (e.g. Subscribe and turn on notifications)"
-                        value={newInstruction}
-                        onChange={(e) => setNewInstruction(e.target.value)}
-                        className="flex-1 border-none px-2.5 py-1.5 rounded text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45"
-                      />
-                      <button
-                        type="button"
-                        onClick={addInstruction}
-                        className="bg-secondary text-secondary-foreground hover:bg-secondary/80 border border-secondary px-3 rounded text-sm font-semibold"
-                      >
-                        Add
-                      </button>
-                    </div>
-                    <ol className="divide-y divide-border border-none rounded-xl bg-card text-sm overflow-hidden">
-                      {instructionsList.map((inst, idx) => (
-                        <li key={idx} className="p-2.5 flex justify-between items-center hover:bg-muted/10 font-sans text-foreground">
-                          <span className="flex-1 truncate">
-                            <span className="font-semibold mr-1 font-mono text-muted-foreground">{idx+1}.</span> {inst}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => removeInstruction(idx)}
-                            className="p-1 hover:bg-rose-50 text-muted-foreground hover:text-rose-500 rounded"
-                          >
-                            <Trash2 className="size-3.5" />
-                          </button>
-                        </li>
-                      ))}
-                    </ol>
-                  </div>
-
-                  {/* Verification Proof Options */}
-                  <div className="rounded-2xl p-6 bg-muted/5 space-y-3 text-sm">
-                    <label className="text-xs font-semibold text-muted-foreground uppercase block">Earn Proof requirements</label>
-                    
-                    <div className="space-y-2">
-                      <label className="flex items-center gap-2 cursor-pointer text-foreground">
-                        <input
-                          type="checkbox"
-                          checked={proofScreenshot}
-                          onChange={(e) => setProofScreenshot(e.target.checked)}
-                          className="rounded border-none bg-muted text-primary focus:ring-primary size-4"
-                        />
-                        <span>Require Screenshot proof upload</span>
-                      </label>
-                      
-                      <label className="flex items-center gap-2 cursor-pointer text-foreground">
-                        <input
-                          type="checkbox"
-                          checked={proofHandle}
-                          onChange={(e) => setProofHandle(e.target.checked)}
-                          className="rounded border-none bg-muted text-primary focus:ring-primary size-4"
-                        />
-                        <span>Require Social Media Profile Handle (@username)</span>
-                      </label>
-                      
-                      <label className="flex items-center gap-2 cursor-pointer text-foreground">
-                        <input
-                          type="checkbox"
-                          checked={proofUrl}
-                          onChange={(e) => setProofUrl(e.target.checked)}
-                          className="rounded border-none bg-muted text-primary focus:ring-primary size-4"
-                        />
-                        <span>Require Exact Verification Link / URL</span>
-                      </label>
-                    </div>
-
-                    <div className="space-y-1 pt-1">
-                      <label className="text-xs font-semibold text-muted-foreground uppercase">Optional Instructions detail</label>
-                      <input
-                        type="text"
-                        placeholder="e.g. Please comment something related to Tasker only"
-                        value={proofTextDetail}
-                        onChange={(e) => setProofTextDetail(e.target.value)}
-                        className="w-full border-none px-2.5 py-1.5 rounded text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45"
-                      />
-                    </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-muted-foreground uppercase">Expires At (optional)</label>
+                    <input
+                      type="datetime-local"
+                      value={newExpiresAt}
+                      onChange={(e) => setNewExpiresAt(e.target.value)}
+                      className="w-full border-none px-3 py-2 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45"
+                    />
                   </div>
                 </form>
 
-                {/* Footer Submit */}
                 <div className="px-6 py-5 bg-muted/20 flex gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setIsCreatorOpen(false)}
-                    className="flex-1 bg-card hover:bg-muted border-none text-foreground text-center py-2 text-sm font-semibold rounded-xl transition-all"
-                  >
+                  <button type="button" onClick={() => setIsCreatorOpen(false)} className="flex-1 bg-card hover:bg-muted border-none text-foreground text-center py-2 text-sm font-semibold rounded-xl transition-all cursor-pointer">
                     Cancel
                   </button>
                   <button
                     type="button"
                     onClick={handleCreateTaskSubmit}
-                    className="flex-1 bg-primary hover:bg-primary/80 text-primary-foreground text-center py-2 text-sm font-semibold rounded-xl shadow-sm transition-all cursor-pointer"
+                    disabled={creatorBusy}
+                    className="flex-1 bg-primary hover:bg-primary/80 text-primary-foreground text-center py-2 text-sm font-semibold rounded-xl shadow-sm transition-all cursor-pointer disabled:opacity-40 flex items-center justify-center gap-1.5 border-none"
                   >
-                    Publish Campaign Task
+                    {creatorBusy && <Loader2 className="size-3.5 animate-spin" />}
+                    Create Task
                   </button>
                 </div>
 

@@ -1,211 +1,321 @@
-import React, { useState } from 'react';
-import { 
-  Search, 
-  Check, 
-  X, 
-  AlertTriangle, 
-  Lock,
-  Plus,
-  Trash2,
-  Sliders,
-  DollarSign,
-  TrendingUp,
-  ArrowUpRight,
-  ShieldCheck,
-  Building
+import { Fragment, useEffect, useState, type FormEvent } from 'react';
+import {
+  Loader2,
+  Check,
+  X,
+  RotateCcw,
+  AlertTriangle,
+  Building,
+  RefreshCw,
+  Power,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
-import type { Withdrawal, AuditLog } from '../types/admin';
+import type { AuditLog } from '../types/admin';
+import { ApiError } from '../lib/apiClient';
+import {
+  withdrawalApi,
+  type WithdrawalListItem,
+  type WithdrawalDetail,
+  type WithdrawalStatus,
+  type RejectionReasonCode,
+  type Bank,
+} from '../lib/api/withdrawal';
+import type { PageInfo } from '../lib/api/worker';
 
 interface WithdrawalsProps {
-  withdrawals: Withdrawal[];
-  onUpdateWithdrawal: (withdrawal: Withdrawal) => void;
-  onRefundWorkerWallet: (workerId: string, amount: number) => void;
   onAddAuditLog: (log: AuditLog) => void;
 }
 
-interface BankItem {
-  id: string;
-  name: string;
-  code: string;
+function errorMessage(err: unknown): string {
+  if (err instanceof ApiError) return err.message;
+  return 'Something went wrong. Please try again.';
 }
 
-export default function Withdrawals({
-  withdrawals,
-  onUpdateWithdrawal,
-  onRefundWorkerWallet,
-  onAddAuditLog
-}: WithdrawalsProps) {
+const STATUS_TABS: (WithdrawalStatus | 'ALL')[] = ['PENDING_REVIEW', 'APPROVED', 'PROCESSING', 'PAID', 'FAILED', 'REJECTED', 'REVERSED', 'ALL'];
+
+const STATUS_LABEL: Record<WithdrawalStatus, string> = {
+  PENDING_REVIEW: 'Pending Review',
+  APPROVED: 'Approved',
+  PROCESSING: 'Processing',
+  PAID: 'Paid',
+  FAILED: 'Failed',
+  REJECTED: 'Rejected',
+  REVERSED: 'Reversed',
+};
+
+const REJECTION_REASONS: { value: RejectionReasonCode; label: string }[] = [
+  { value: 'SUSPECTED_FRAUD', label: 'Suspected Fraud' },
+  { value: 'ACCOUNT_MISMATCH', label: 'Account Mismatch' },
+  { value: 'MANUAL_REVIEW_FAILED', label: 'Manual Review Failed' },
+  { value: 'WORKER_REQUEST', label: 'Worker Request' },
+  { value: 'OTHER', label: 'Other' },
+];
+
+function statusBadgeClasses(status: WithdrawalStatus): string {
+  switch (status) {
+    case 'PENDING_REVIEW': return 'bg-amber-50 text-amber-700 dark:bg-amber-950/30 dark:text-amber-400';
+    case 'APPROVED': return 'bg-sky-50 text-sky-700 dark:bg-sky-950/30 dark:text-sky-400';
+    case 'PROCESSING': return 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/30 dark:text-indigo-400';
+    case 'PAID': return 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400';
+    case 'FAILED': return 'bg-rose-50 text-rose-700 dark:bg-rose-950/30 dark:text-rose-400';
+    case 'REJECTED': return 'bg-rose-50 text-rose-700 dark:bg-rose-950/30 dark:text-rose-400';
+    case 'REVERSED': return 'bg-muted text-muted-foreground';
+  }
+}
+
+function formatDateTime(iso: string | null): string {
+  return iso ? new Date(iso).toLocaleString() : '—';
+}
+
+export default function Withdrawals({ onAddAuditLog }: WithdrawalsProps) {
   const [activeTab, setActiveTab] = useState<'Queue' | 'Banks'>('Queue');
-  const [searchTerm, setSearchTerm] = useState('');
-  const [statusFilter, setStatusFilter] = useState<string>('Pending');
 
-  // Modal forms
-  const [activeActionWithdrawal, setActiveActionWithdrawal] = useState<Withdrawal | null>(null);
-  const [actionType, setActionType] = useState<'Reject' | 'Hold' | 'Reverse' | null>(null);
-  const [actionReason, setActionReason] = useState('');
+  // Queue state
+  const [statusFilter, setStatusFilter] = useState<WithdrawalStatus | 'ALL'>('PENDING_REVIEW');
+  const [slaOnly, setSlaOnly] = useState(false);
+  const [page, setPage] = useState(1);
+  const perPage = 20;
+  const [withdrawals, setWithdrawals] = useState<WithdrawalListItem[]>([]);
+  const [pageInfo, setPageInfo] = useState<PageInfo | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
-  // Supported Banks
-  const [banksList, setBanksList] = useState<BankItem[]>([
-    { id: '1', name: 'GTBank', code: '058' },
-    { id: '2', name: 'Kuda Bank', code: '50211' },
-    { id: '3', name: 'Moniepoint', code: '50515' },
-    { id: '4', name: 'OPay', code: '999992' },
-    { id: '5', name: 'Zenith Bank', code: '057' }
-  ]);
-  const [newBankName, setNewBankName] = useState('');
-  const [newBankCode, setNewBankCode] = useState('');
-  const [bankError, setBankError] = useState('');
+  const [busyUuid, setBusyUuid] = useState<string | null>(null);
+  const [rowError, setRowError] = useState<{ uuid: string; message: string } | null>(null);
 
-  const filteredWithdrawals = withdrawals.filter(req => {
-    const matchesSearch = 
-      req.workerName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      req.workerId.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      req.id.toLowerCase().includes(searchTerm.toLowerCase());
+  // Reject / Abandon reason prompt
+  const [promptUuid, setPromptUuid] = useState<string | null>(null);
+  const [promptKind, setPromptKind] = useState<'Reject' | 'Abandon' | null>(null);
+  const [rejectReasonCode, setRejectReasonCode] = useState<RejectionReasonCode>('SUSPECTED_FRAUD');
+  const [promptNote, setPromptNote] = useState('');
 
-    const matchesStatus = statusFilter === 'All' || req.status === statusFilter;
-    return matchesSearch && matchesStatus;
-  });
+  // Detail drawer
+  const [activeUuid, setActiveUuid] = useState<string | null>(null);
+  const [activeDetail, setActiveDetail] = useState<WithdrawalDetail | null>(null);
+  const [drawerLoading, setDrawerLoading] = useState(false);
+  const [drawerError, setDrawerError] = useState('');
 
-  const handleApprovePayout = (req: Withdrawal) => {
-    const updated: Withdrawal = {
-      ...req,
-      status: 'Approved',
-      dateProcessed: new Date().toISOString()
-    };
-    onUpdateWithdrawal(updated);
+  // Banks tab
+  const [banks, setBanks] = useState<Bank[]>([]);
+  const [banksLoaded, setBanksLoaded] = useState(false);
+  const [banksLoading, setBanksLoading] = useState(false);
+  const [banksError, setBanksError] = useState('');
+  const [bankBusyUuid, setBankBusyUuid] = useState<string | null>(null);
+  const [refreshBusy, setRefreshBusy] = useState(false);
 
-    onAddAuditLog({
-      id: `AUD-${Math.floor(1000 + Math.random() * 9000)}`,
-      action: 'Approve Payout',
-      details: `Processed withdrawal payout of ₦${req.netPayout.toLocaleString()} to ${req.workerName} via ${req.bankDetails.bankName}. Reference: ${req.id}`,
-      adminName: 'Super Admin',
-      timestamp: new Date().toISOString(),
-      status: 'Success'
-    });
-  };
-
-  const handleActionSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!activeActionWithdrawal || !actionReason.trim()) return;
-
-    if (actionType === 'Reject') {
-      const updated: Withdrawal = {
-        ...activeActionWithdrawal,
-        status: 'Rejected',
-        failureReason: actionReason,
-        dateProcessed: new Date().toISOString()
-      };
-      
-      // Refund wallet
-      onRefundWorkerWallet(activeActionWithdrawal.workerId, activeActionWithdrawal.amount);
-      onUpdateWithdrawal(updated);
-
-      onAddAuditLog({
-        id: `AUD-${Math.floor(1000 + Math.random() * 9000)}`,
-        action: 'Reject Payout',
-        details: `Rejected withdrawal ${activeActionWithdrawal.id} from ${activeActionWithdrawal.workerName}. Refunded ₦${activeActionWithdrawal.amount.toLocaleString()}. Reason: ${actionReason}`,
-        adminName: 'Super Admin',
-        timestamp: new Date().toISOString(),
-        status: 'Warning'
-      });
-    } else if (actionType === 'Hold') {
-      const updated: Withdrawal = {
-        ...activeActionWithdrawal,
-        status: 'On Hold',
-        failureReason: actionReason
-      };
-      onUpdateWithdrawal(updated);
-
-      onAddAuditLog({
-        id: `AUD-${Math.floor(1000 + Math.random() * 9000)}`,
-        action: 'Audit Hold Payout',
-        details: `Placed withdrawal payout ${activeActionWithdrawal.id} on HOLD/AUDIT. Reason: ${actionReason}`,
-        adminName: 'Super Admin',
-        timestamp: new Date().toISOString(),
-        status: 'Warning'
-      });
-    } else if (actionType === 'Reverse') {
-      const updated: Withdrawal = {
-        ...activeActionWithdrawal,
-        status: 'Rejected',
-        failureReason: `Payout Reversed by admin: ${actionReason}`,
-        dateProcessed: new Date().toISOString()
-      };
-      
-      // Refund wallet
-      onRefundWorkerWallet(activeActionWithdrawal.workerId, activeActionWithdrawal.amount);
-      onUpdateWithdrawal(updated);
-
-      onAddAuditLog({
-        id: `AUD-${Math.floor(1000 + Math.random() * 9000)}`,
-        action: 'Reverse Payout',
-        details: `REVERSED processed withdrawal ${activeActionWithdrawal.id} for ${activeActionWithdrawal.workerName}. Re-credited worker balance. Reason: ${actionReason}`,
-        adminName: 'Super Admin',
-        timestamp: new Date().toISOString(),
-        status: 'Warning'
-      });
+  useEffect(() => {
+    let cancelled = false;
+    async function load() {
+      setLoading(true);
+      setError('');
+      try {
+        const result = await withdrawalApi.list({
+          status: statusFilter,
+          sla_age_hours_min: slaOnly ? 24 : undefined,
+          page,
+          per_page: perPage,
+        });
+        if (!cancelled) {
+          setWithdrawals(result.data);
+          setPageInfo(result.pageInfo);
+        }
+      } catch (err) {
+        if (!cancelled) setError(errorMessage(err));
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
     }
+    void load();
+    return () => { cancelled = true; };
+  }, [statusFilter, slaOnly, page]);
 
-    setActiveActionWithdrawal(null);
-    setActionType(null);
-    setActionReason('');
-  };
+  useEffect(() => {
+    if (activeTab !== 'Banks' || banksLoaded) return;
+    void loadBanks();
+  }, [activeTab, banksLoaded]);
 
-  const handleAddBank = (e: React.FormEvent) => {
-    e.preventDefault();
-    setBankError('');
-
-    if (!newBankName.trim() || !newBankCode.trim()) {
-      setBankError('Fill all routing bank inputs');
-      return;
+  async function loadBanks() {
+    setBanksLoading(true);
+    setBanksError('');
+    try {
+      setBanks(await withdrawalApi.listBanks());
+      setBanksLoaded(true);
+    } catch (err) {
+      setBanksError(errorMessage(err));
+    } finally {
+      setBanksLoading(false);
     }
+  }
 
-    const newBank = {
-      id: `BNK-${Math.floor(100 + Math.random() * 900)}`,
-      name: newBankName.trim(),
-      code: newBankCode.trim()
-    };
+  useEffect(() => {
+    let cancelled = false;
+    async function load() {
+      if (!activeUuid) { setActiveDetail(null); return; }
+      setDrawerLoading(true);
+      setDrawerError('');
+      try {
+        const detail = await withdrawalApi.show(activeUuid);
+        if (!cancelled) setActiveDetail(detail);
+      } catch (err) {
+        if (!cancelled) setDrawerError(errorMessage(err));
+      } finally {
+        if (!cancelled) setDrawerLoading(false);
+      }
+    }
+    void load();
+    return () => { cancelled = true; };
+  }, [activeUuid]);
 
-    setBanksList([...banksList, newBank]);
-    setNewBankName('');
-    setNewBankCode('');
+  function replaceRow(updated: WithdrawalDetail) {
+    setWithdrawals(prev => prev.map(w => w.uuid === updated.uuid ? { ...w, ...updated } : w));
+    setActiveDetail(prev => prev && prev.uuid === updated.uuid ? { ...prev, ...updated } : prev);
+  }
 
-    onAddAuditLog({
-      id: `AUD-${Math.floor(1000 + Math.random() * 9000)}`,
-      action: 'Add Settlement Bank',
-      details: `Added new supported banking partner: ${newBank.name} (${newBank.code})`,
-      adminName: 'Super Admin',
-      timestamp: new Date().toISOString(),
-      status: 'Success'
-    });
-  };
+  async function handleApprove(uuid: string) {
+    setBusyUuid(uuid);
+    setRowError(null);
+    try {
+      const updated = await withdrawalApi.approve(uuid);
+      replaceRow(updated);
+      onAddAuditLog({
+        id: `AUD-${Math.floor(1000 + Math.random() * 9000)}`,
+        action: 'Approve Withdrawal',
+        details: `Approved withdrawal payout ${updated.net_amount.formatted} to ${updated.worker?.full_name ?? uuid}.`,
+        adminName: 'Super Admin',
+        timestamp: new Date().toISOString(),
+        status: 'Success'
+      });
+    } catch (err) {
+      setRowError({ uuid, message: errorMessage(err) });
+    } finally {
+      setBusyUuid(null);
+    }
+  }
+
+  async function handleRetry(uuid: string) {
+    setBusyUuid(uuid);
+    setRowError(null);
+    try {
+      const updated = await withdrawalApi.retry(uuid);
+      replaceRow(updated);
+      onAddAuditLog({
+        id: `AUD-${Math.floor(1000 + Math.random() * 9000)}`,
+        action: 'Retry Withdrawal',
+        details: `Retried a failed payout attempt for withdrawal ${uuid}.`,
+        adminName: 'Super Admin',
+        timestamp: new Date().toISOString(),
+        status: 'Success'
+      });
+    } catch (err) {
+      setRowError({ uuid, message: errorMessage(err) });
+    } finally {
+      setBusyUuid(null);
+    }
+  }
+
+  function openPrompt(uuid: string, kind: 'Reject' | 'Abandon') {
+    setPromptUuid(uuid);
+    setPromptKind(kind);
+    setRejectReasonCode('SUSPECTED_FRAUD');
+    setPromptNote('');
+  }
+
+  function closePrompt() {
+    setPromptUuid(null);
+    setPromptKind(null);
+    setPromptNote('');
+  }
+
+  async function submitPrompt(e: FormEvent) {
+    e.preventDefault();
+    if (!promptUuid || !promptKind) return;
+    if (promptKind === 'Abandon' && !promptNote.trim()) return;
+
+    setBusyUuid(promptUuid);
+    setRowError(null);
+    try {
+      const updated = promptKind === 'Reject'
+        ? await withdrawalApi.reject(promptUuid, rejectReasonCode, promptNote)
+        : await withdrawalApi.abandon(promptUuid, promptNote.trim());
+      replaceRow(updated);
+      onAddAuditLog({
+        id: `AUD-${Math.floor(1000 + Math.random() * 9000)}`,
+        action: `${promptKind} Withdrawal`,
+        details: `${promptKind === 'Reject' ? `Rejected` : 'Abandoned'} withdrawal ${promptUuid}${promptKind === 'Reject' ? ` (${rejectReasonCode})` : ''}. ${promptNote.trim()}`,
+        adminName: 'Super Admin',
+        timestamp: new Date().toISOString(),
+        status: 'Warning'
+      });
+      closePrompt();
+    } catch (err) {
+      setRowError({ uuid: promptUuid, message: errorMessage(err) });
+    } finally {
+      setBusyUuid(null);
+    }
+  }
+
+  async function handleBankToggle(bank: Bank) {
+    setBankBusyUuid(bank.uuid);
+    try {
+      const res = bank.is_active
+        ? await withdrawalApi.deactivateBank(bank.uuid)
+        : await withdrawalApi.activateBank(bank.uuid);
+      setBanks(prev => prev.map(b => b.uuid === bank.uuid ? { ...b, is_active: res.is_active } : b));
+      onAddAuditLog({
+        id: `AUD-${Math.floor(1000 + Math.random() * 9000)}`,
+        action: res.is_active ? 'Activate Settlement Bank' : 'Deactivate Settlement Bank',
+        details: `${res.is_active ? 'Activated' : 'Deactivated'} settlement bank ${bank.name} (${bank.code}).`,
+        adminName: 'Super Admin',
+        timestamp: new Date().toISOString(),
+        status: 'Success'
+      });
+    } catch (err) {
+      setBanksError(errorMessage(err));
+    } finally {
+      setBankBusyUuid(null);
+    }
+  }
+
+  async function handleRefreshBanks() {
+    setRefreshBusy(true);
+    setBanksError('');
+    try {
+      await withdrawalApi.refreshBanks();
+      await loadBanks();
+      onAddAuditLog({
+        id: `AUD-${Math.floor(1000 + Math.random() * 9000)}`,
+        action: 'Refresh Bank Registry',
+        details: 'Re-synced the settlement bank registry from the seeded provider list.',
+        adminName: 'Super Admin',
+        timestamp: new Date().toISOString(),
+        status: 'Success'
+      });
+    } catch (err) {
+      setBanksError(errorMessage(err));
+    } finally {
+      setRefreshBusy(false);
+    }
+  }
 
   return (
     <div className="space-y-6">
       <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-heading font-semibold tracking-tight">Withdrawal Requests Payouts</h1>
-          <p className="text-sm text-muted-foreground">Approve automated bank settlements, post manual holds, and map routing settlement partners.</p>
+          <h1 className="text-2xl font-heading font-semibold tracking-tight">Withdrawal Requests & Payouts</h1>
+          <p className="text-sm text-muted-foreground">Approve automated bank settlements, retry or abandon failed payouts, and manage the settlement bank registry.</p>
         </div>
 
         <div className="flex bg-card border-none p-0.5 rounded-xl shadow-sm text-sm font-semibold">
           <button
             onClick={() => setActiveTab('Queue')}
-            className={`px-3 py-1.5 rounded-md transition-all ${
-              activeTab === 'Queue' 
-                ? 'bg-primary text-primary-foreground shadow-sm' 
-                : 'text-muted-foreground hover:bg-muted'
-            }`}
+            className={`px-3 py-1.5 rounded-md transition-all cursor-pointer ${activeTab === 'Queue' ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:bg-muted'}`}
           >
             Withdrawals Queue
           </button>
           <button
             onClick={() => setActiveTab('Banks')}
-            className={`px-3 py-1.5 rounded-md transition-all ${
-              activeTab === 'Banks' 
-                ? 'bg-primary text-primary-foreground shadow-sm' 
-                : 'text-muted-foreground hover:bg-muted'
-            }`}
+            className={`px-3 py-1.5 rounded-md transition-all cursor-pointer ${activeTab === 'Banks' ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:bg-muted'}`}
           >
             Settlement Banks
           </button>
@@ -214,240 +324,308 @@ export default function Withdrawals({
 
       {activeTab === 'Queue' ? (
         <div className="space-y-6">
-          {/* Filters */}
           <div className="bg-card rounded-2xl p-6 shadow-sm flex flex-col md:flex-row md:items-center gap-3">
-            <div className="relative flex-1">
-              <Search className="absolute left-3 top-2.5 size-4 text-muted-foreground" />
-              <input
-                type="text"
-                placeholder="Search payout logs by reference ID, worker ID, or name..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full pl-9 pr-4 py-2 border-none rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45"
-              />
-            </div>
-
             <div className="flex bg-muted p-0.5 rounded-xl text-sm font-semibold overflow-x-auto max-w-full">
-              {(['Pending', 'Approved', 'Rejected', 'On Hold', 'All'] as const).map(status => (
+              {STATUS_TABS.map(status => (
                 <button
                   key={status}
-                  onClick={() => setStatusFilter(status)}
-                  className={`px-3 py-1.5 rounded-md transition-all whitespace-nowrap ${
-                    statusFilter === status
-                      ? 'bg-card text-foreground shadow-sm'
-                      : 'text-muted-foreground hover:text-foreground'
-                  }`}
+                  onClick={() => { setStatusFilter(status); setPage(1); }}
+                  className={`px-3 py-1.5 rounded-md transition-all whitespace-nowrap cursor-pointer ${statusFilter === status ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
                 >
-                  {status}
+                  {status === 'ALL' ? 'All' : STATUS_LABEL[status]}
                 </button>
               ))}
             </div>
+            <label className="flex items-center gap-2 text-sm font-semibold text-muted-foreground cursor-pointer shrink-0">
+              <input type="checkbox" checked={slaOnly} onChange={(e) => { setSlaOnly(e.target.checked); setPage(1); }} className="rounded size-4" />
+              SLA breached (24h+)
+            </label>
           </div>
 
-          {/* Table */}
+          {error && <div className="text-sm text-rose-500 font-semibold">{error}</div>}
+
           <div className="bg-card rounded-2xl shadow-sm overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="bg-muted/40 border-none text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                    <th className="p-4">Reference ID</th>
-                    <th className="p-4">Worker ID / Name</th>
+                    <th className="p-4">Worker</th>
                     <th className="p-4">Settlement Bank</th>
                     <th className="p-4 text-right">Requested</th>
-                    <th className="p-4 text-right">Fees</th>
+                    <th className="p-4 text-right">Fee</th>
                     <th className="p-4 text-right">Net Payout</th>
-                    <th className="p-4">Date Requested</th>
+                    <th className="p-4">Requested At</th>
+                    <th className="p-4">Status</th>
                     <th className="p-4 text-center">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border text-sm">
-                  {filteredWithdrawals.length === 0 ? (
-                    <tr>
-                      <td colSpan={8} className="p-8 text-center text-sm text-muted-foreground">
-                        No withdrawals found matching current parameters.
-                      </td>
-                    </tr>
+                  {loading ? (
+                    <tr><td colSpan={8} className="p-8 text-center"><Loader2 className="size-5 animate-spin text-primary mx-auto" /></td></tr>
+                  ) : withdrawals.length === 0 ? (
+                    <tr><td colSpan={8} className="p-8 text-center text-sm text-muted-foreground">No withdrawals found matching current filters.</td></tr>
                   ) : (
-                    filteredWithdrawals.map(req => (
-                      <tr key={req.id} className="hover:bg-muted/10 transition-all font-sans font-medium text-foreground">
-                        <td className="p-4 font-mono text-muted-foreground">{req.id}</td>
-                        <td className="p-4">
-                          <div>
-                            <span className="font-semibold block">{req.workerName}</span>
-                            <span className="text-sm text-muted-foreground font-mono">{req.workerId}</span>
-                          </div>
-                        </td>
-                        <td className="p-4">
-                          <div>
-                            <span className="font-semibold block">{req.bankDetails.bankName}</span>
-                            <span className="text-sm text-muted-foreground font-mono">{req.bankDetails.accountNumber}</span>
-                          </div>
-                        </td>
-                        <td className="p-4 text-right font-mono">₦{req.amount.toLocaleString()}</td>
-                        <td className="p-4 text-right font-mono text-muted-foreground">₦{req.fee}</td>
-                        <td className="p-4 text-right font-mono font-bold text-primary">₦{req.netPayout.toLocaleString()}</td>
-                        <td className="p-4 text-muted-foreground">{new Date(req.dateRequested).toLocaleDateString()}</td>
-                        <td className="p-4">
-                          <div className="flex gap-1.5 justify-center">
-                            {req.status === 'Pending' && (
-                              <>
-                                <button
-                                  onClick={() => handleApprovePayout(req)}
-                                  className="bg-primary hover:bg-primary/90 text-primary-foreground text-sm font-bold px-2 py-1 rounded shadow-sm"
-                                >
-                                  Pay
-                                </button>
-                                <button
-                                  onClick={() => { setActiveActionWithdrawal(req); setActionType('Reject'); }}
-                                  className="bg-rose-600 hover:bg-rose-700 text-white text-sm font-bold px-2 py-1 rounded shadow-sm"
-                                >
-                                  Reject
-                                </button>
-                                <button
-                                  onClick={() => { setActiveActionWithdrawal(req); setActionType('Hold'); }}
-                                  className="bg-amber-500 hover:bg-amber-600 text-white text-sm font-bold px-2 py-1 rounded shadow-sm"
-                                >
-                                  Hold
-                                </button>
-                              </>
-                            )}
-                            {req.status === 'Approved' && (
-                              <button
-                                onClick={() => { setActiveActionWithdrawal(req); setActionType('Reverse'); }}
-                                className="border border-rose-200 text-rose-600 hover:bg-rose-50 text-sm font-bold px-2.5 py-1 rounded transition-all dark:hover:bg-rose-950/20"
-                              >
-                                Reverse Payout
-                              </button>
-                            )}
-                            {req.status === 'Rejected' && (
-                              <span className="text-rose-500 font-bold uppercase text-xs">{req.status}</span>
-                            )}
-                            {req.status === 'On Hold' && (
-                              <span className="text-amber-500 font-bold uppercase text-xs">Auditing</span>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
+                    withdrawals.map(req => (
+                      <Fragment key={req.uuid}>
+                        <tr className="hover:bg-muted/10 transition-all font-sans font-medium text-foreground cursor-pointer" onClick={() => setActiveUuid(req.uuid)}>
+                          <td className="p-4">
+                            <span className="font-semibold block">{req.worker?.full_name ?? '—'}</span>
+                            <span className="text-sm text-muted-foreground font-mono">{req.worker?.standing ?? ''}</span>
+                          </td>
+                          <td className="p-4">
+                            <span className="font-semibold block">{req.bank_account?.account_name ?? '—'}</span>
+                            <span className="text-sm text-muted-foreground font-mono">{req.bank_account?.masked_number ?? ''}</span>
+                          </td>
+                          <td className="p-4 text-right font-mono">{req.amount.formatted}</td>
+                          <td className="p-4 text-right font-mono text-muted-foreground">{req.fee.formatted}</td>
+                          <td className="p-4 text-right font-mono font-bold text-primary">{req.net_amount.formatted}</td>
+                          <td className="p-4 text-muted-foreground">{formatDateTime(req.created_at)}</td>
+                          <td className="p-4">
+                            <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${statusBadgeClasses(req.status)}`}>{STATUS_LABEL[req.status]}</span>
+                          </td>
+                          <td className="p-4" onClick={(e) => e.stopPropagation()}>
+                            <div className="flex gap-1.5 justify-center">
+                              {req.status === 'PENDING_REVIEW' && (
+                                <>
+                                  <button
+                                    onClick={() => void handleApprove(req.uuid)}
+                                    disabled={busyUuid === req.uuid}
+                                    className="bg-primary hover:bg-primary/90 disabled:opacity-40 text-primary-foreground text-sm font-bold px-2 py-1 rounded shadow-sm flex items-center gap-1 cursor-pointer"
+                                  >
+                                    {busyUuid === req.uuid ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />} Approve
+                                  </button>
+                                  <button
+                                    onClick={() => openPrompt(req.uuid, 'Reject')}
+                                    className="bg-rose-600 hover:bg-rose-700 text-white text-sm font-bold px-2 py-1 rounded shadow-sm cursor-pointer"
+                                  >
+                                    Reject
+                                  </button>
+                                </>
+                              )}
+                              {req.status === 'FAILED' && (
+                                <>
+                                  <button
+                                    onClick={() => void handleRetry(req.uuid)}
+                                    disabled={busyUuid === req.uuid}
+                                    className="bg-primary hover:bg-primary/90 disabled:opacity-40 text-primary-foreground text-sm font-bold px-2 py-1 rounded shadow-sm flex items-center gap-1 cursor-pointer"
+                                  >
+                                    {busyUuid === req.uuid ? <Loader2 className="size-3.5 animate-spin" /> : <RotateCcw className="size-3.5" />} Retry
+                                  </button>
+                                  <button
+                                    onClick={() => openPrompt(req.uuid, 'Abandon')}
+                                    className="border border-rose-200 text-rose-600 hover:bg-rose-50 text-sm font-bold px-2.5 py-1 rounded transition-all dark:hover:bg-rose-950/20 cursor-pointer"
+                                  >
+                                    Abandon
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                        {rowError?.uuid === req.uuid && (
+                          <tr>
+                            <td colSpan={8} className="px-4 pb-3 text-sm text-rose-500 font-semibold">{rowError.message}</td>
+                          </tr>
+                        )}
+                      </Fragment>
                     ))
                   )}
                 </tbody>
               </table>
             </div>
           </div>
+
+          {pageInfo && pageInfo.lastPage > 1 && (
+            <div className="bg-card rounded-2xl shadow-sm px-5 py-4 flex items-center justify-between text-sm">
+              <span className="text-muted-foreground">
+                Page <strong className="text-foreground">{pageInfo.currentPage}</strong> of <strong className="text-foreground">{pageInfo.lastPage}</strong> — <strong className="text-foreground">{pageInfo.total}</strong> withdrawals
+              </span>
+              <div className="flex gap-1.5">
+                <button disabled={page === 1} onClick={() => setPage(p => p - 1)} className="bg-muted hover:bg-muted/80 text-foreground rounded-xl px-4 py-2 disabled:opacity-40 font-semibold transition-all cursor-pointer flex items-center gap-1">
+                  <ChevronLeft className="size-4" /> Previous
+                </button>
+                <button disabled={page === pageInfo.lastPage} onClick={() => setPage(p => p + 1)} className="bg-muted hover:bg-muted/80 text-foreground rounded-xl px-4 py-2 disabled:opacity-40 font-semibold transition-all cursor-pointer flex items-center gap-1">
+                  Next <ChevronRight className="size-4" />
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start max-w-4xl">
-          {/* Creator Form (Col 5) */}
-          <div className="lg:col-span-5 bg-card rounded-2xl p-6 shadow-sm">
-            <h3 className="font-heading font-semibold text-xs text-muted-foreground uppercase tracking-wider mb-4 flex items-center gap-1.5">
-              <Building className="size-4 text-primary" />
-              Add Settlement Bank
-            </h3>
-            <form onSubmit={handleAddBank} className="space-y-4 text-sm font-sans">
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-muted-foreground uppercase">Bank Name</label>
-                <input
-                  type="text"
-                  placeholder="e.g. Moniepoint Microfinance Bank"
-                  required
-                  value={newBankName}
-                  onChange={(e) => setNewBankName(e.target.value)}
-                  className="w-full border-none p-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-muted-foreground uppercase">Bank CBN Routing Code</label>
-                <input
-                  type="text"
-                  placeholder="e.g. 50515"
-                  required
-                  value={newBankCode}
-                  onChange={(e) => setNewBankCode(e.target.value)}
-                  className="w-full border-none p-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 font-mono"
-                />
-              </div>
-
-              {bankError && (
-                <div className="text-sm text-rose-500 font-semibold">{bankError}</div>
-              )}
-
-              <button
-                type="submit"
-                className="w-full bg-primary hover:bg-primary/95 text-primary-foreground font-bold text-sm py-2.5 rounded-xl shadow-sm transition-all cursor-pointer"
-              >
-                Map Bank Partner
-              </button>
-            </form>
+        <div className="space-y-6 max-w-3xl">
+          <div className="flex justify-end">
+            <button
+              onClick={() => void handleRefreshBanks()}
+              disabled={refreshBusy}
+              className="bg-card hover:bg-muted text-foreground border-none rounded-xl px-4 py-2 text-sm font-semibold flex items-center gap-1.5 shadow-sm transition-all cursor-pointer disabled:opacity-40"
+            >
+              {refreshBusy ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
+              Refresh Registry
+            </button>
           </div>
 
-          {/* Banks list (Col 7) */}
-          <div className="lg:col-span-7 bg-card rounded-2xl shadow-sm overflow-hidden">
-            <div className="p-4 bg-muted/20">
+          {banksError && <div className="text-sm text-rose-500 font-semibold">{banksError}</div>}
+
+          <div className="bg-card rounded-2xl shadow-sm overflow-hidden">
+            <div className="p-4 bg-muted/20 flex items-center gap-1.5">
+              <Building className="size-4 text-primary" />
               <h3 className="font-heading font-semibold text-xs text-muted-foreground uppercase tracking-wider">Settlement Routing Nodes</h3>
             </div>
-            <div className="divide-y divide-border text-sm">
-              {banksList.map(bank => (
-                <div key={bank.id} className="p-4 flex items-center justify-between hover:bg-muted/10 transition-all">
-                  <div>
-                    <h4 className="font-bold text-foreground font-sans">{bank.name}</h4>
-                    <span className="text-sm text-muted-foreground font-mono">Routing Code: {bank.code}</span>
+            {banksLoading ? (
+              <div className="p-8 flex justify-center"><Loader2 className="size-5 animate-spin text-primary" /></div>
+            ) : (
+              <div className="divide-y divide-border text-sm">
+                {banks.map(bank => (
+                  <div key={bank.uuid} className="p-4 flex items-center justify-between hover:bg-muted/10 transition-all">
+                    <div>
+                      <h4 className="font-bold text-foreground font-sans">{bank.name}</h4>
+                      <span className="text-sm text-muted-foreground font-mono">Routing Code: {bank.code}</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${bank.is_active ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400' : 'bg-muted text-muted-foreground'}`}>
+                        {bank.is_active ? 'Active' : 'Inactive'}
+                      </span>
+                      <button
+                        onClick={() => void handleBankToggle(bank)}
+                        disabled={bankBusyUuid === bank.uuid}
+                        className="p-1.5 hover:bg-muted text-muted-foreground rounded border border-transparent hover:border-border transition-all cursor-pointer disabled:opacity-40"
+                        title={bank.is_active ? 'Deactivate' : 'Activate'}
+                      >
+                        {bankBusyUuid === bank.uuid ? <Loader2 className="size-4 animate-spin" /> : <Power className="size-4" />}
+                      </button>
+                    </div>
                   </div>
-                  
-                  <button
-                    onClick={() => setBanksList(banksList.filter(b => b.id !== bank.id))}
-                    className="p-1.5 hover:bg-rose-50 text-rose-500 rounded border border-transparent hover:border-rose-100 transition-all cursor-pointer"
-                    title="Remove bank partner"
-                  >
-                    <Trash2 className="size-4" />
-                  </button>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}
 
-      {/* Action Dialog Overlay */}
-      {activeActionWithdrawal && actionType && (
+      {/* Reject / Abandon reason dialog */}
+      {promptUuid && promptKind && (
         <div className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden">
-          <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-xs" onClick={() => { setActiveActionWithdrawal(null); setActionType(null); }} />
-          
+          <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-xs" onClick={closePrompt} />
           <div className="bg-card rounded-2xl shadow-xl w-full max-w-md p-6 relative z-10 mx-4">
             <h3 className="text-base font-heading font-semibold text-foreground flex items-center gap-2 mb-2">
               <AlertTriangle className="size-5 text-rose-500" />
-              Reason for Payout {actionType}
+              {promptKind} Withdrawal
             </h3>
             <p className="text-sm text-muted-foreground mb-4">
-              Briefly describe why this payout request is being {actionType === 'Reject' ? 'rejected' : actionType === 'Hold' ? 'placed on hold' : 'reversed and refunded'}.
+              {promptKind === 'Reject' ? 'Rejecting reverses the full held amount back to the worker\'s available balance.' : 'Abandoning gives up retrying a permanently failed payout and reverses funds back to the worker.'}
             </p>
 
-            <form onSubmit={handleActionSubmit} className="space-y-4 font-sans text-sm">
+            <form onSubmit={submitPrompt} className="space-y-4 font-sans text-sm">
+              {promptKind === 'Reject' && (
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-muted-foreground uppercase">Reason Code</label>
+                  <select
+                    value={rejectReasonCode}
+                    onChange={(e) => setRejectReasonCode(e.target.value as RejectionReasonCode)}
+                    className="w-full border-none p-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45"
+                  >
+                    {REJECTION_REASONS.map(r => <option key={r.value} value={r.value}>{r.label}</option>)}
+                  </select>
+                </div>
+              )}
+
               <textarea
-                placeholder="e.g. Account number could not be validated by bank router, or suspicious bot activity flagged..."
+                placeholder={promptKind === 'Abandon' ? 'Reason (required)...' : 'Additional note (optional)...'}
                 rows={3}
-                required
-                value={actionReason}
-                onChange={(e) => setActionReason(e.target.value)}
+                required={promptKind === 'Abandon'}
+                value={promptNote}
+                onChange={(e) => setPromptNote(e.target.value)}
                 className="w-full border-none p-3 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 placeholder-muted-foreground/60"
               />
 
               <div className="flex gap-2 justify-end">
-                <button
-                  type="button"
-                  onClick={() => { setActiveActionWithdrawal(null); setActionType(null); setActionReason(''); }}
-                  className="bg-card border-none hover:bg-muted text-foreground text-sm font-semibold px-4 py-2 rounded-xl transition-all"
-                >
+                <button type="button" onClick={closePrompt} className="bg-card border-none hover:bg-muted text-foreground text-sm font-semibold px-4 py-2 rounded-xl transition-all cursor-pointer">
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  className="bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold px-4 py-2 rounded-xl transition-all"
-                >
-                  Confirm {actionType}
+                <button type="submit" disabled={busyUuid === promptUuid} className="bg-rose-600 hover:bg-rose-700 disabled:opacity-40 text-white text-sm font-semibold px-4 py-2 rounded-xl transition-all cursor-pointer flex items-center gap-1.5">
+                  {busyUuid === promptUuid && <Loader2 className="size-3.5 animate-spin" />}
+                  Confirm {promptKind}
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Detail drawer */}
+      {activeUuid && (
+        <div className="fixed inset-0 z-50 overflow-hidden" role="dialog" aria-modal="true">
+          <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-xs" onClick={() => setActiveUuid(null)} />
+          <div className="pointer-events-none fixed inset-y-0 right-0 flex max-w-full pl-10">
+            <div className="pointer-events-auto w-full max-w-lg bg-card shadow-2xl flex flex-col rounded-l-3xl">
+              <div className="px-6 py-5 bg-muted/20 flex items-center justify-between">
+                <h2 className="text-lg font-heading font-semibold text-foreground">Withdrawal Detail</h2>
+                <button onClick={() => setActiveUuid(null)} className="p-1.5 text-muted-foreground hover:text-foreground rounded-lg hover:bg-muted transition-all">
+                  <X className="size-5" />
+                </button>
+              </div>
+              <div className="flex-1 overflow-y-auto px-6 py-6 space-y-5 text-sm">
+                {drawerLoading ? (
+                  <div className="flex justify-center py-16"><Loader2 className="size-6 animate-spin text-primary" /></div>
+                ) : drawerError ? (
+                  <div className="text-sm text-rose-500 font-semibold">{drawerError}</div>
+                ) : activeDetail ? (
+                  <>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="rounded-2xl p-3 bg-muted/20 space-y-1">
+                        <span className="text-xs font-semibold text-muted-foreground uppercase">Status</span>
+                        <span className={`inline-flex text-sm font-bold px-2 py-0.5 rounded-full ${statusBadgeClasses(activeDetail.status)}`}>{STATUS_LABEL[activeDetail.status]}</span>
+                      </div>
+                      <div className="rounded-2xl p-3 bg-muted/20 space-y-1">
+                        <span className="text-xs font-semibold text-muted-foreground uppercase">Net Payout</span>
+                        <span className="block font-bold font-mono">{activeDetail.net_amount.formatted}</span>
+                      </div>
+                    </div>
+
+                    <div className="rounded-2xl p-4 bg-muted/10 space-y-2">
+                      <h3 className="font-heading font-semibold text-xs text-muted-foreground uppercase tracking-wider">Worker & Bank</h3>
+                      <div className="grid grid-cols-2 gap-3 text-sm">
+                        <div><span className="text-muted-foreground block">Worker</span><span className="font-semibold">{activeDetail.worker?.full_name ?? '—'}</span></div>
+                        <div><span className="text-muted-foreground block">Standing</span><span className="font-semibold">{activeDetail.worker?.standing ?? '—'}</span></div>
+                        <div><span className="text-muted-foreground block">Bank</span><span className="font-semibold">{activeDetail.bank_account?.account_name ?? '—'}</span></div>
+                        <div><span className="text-muted-foreground block">Account</span><span className="font-semibold font-mono">{activeDetail.bank_account?.masked_number ?? '—'}</span></div>
+                      </div>
+                    </div>
+
+                    {activeDetail.rejection_reason_code && (
+                      <div className="rounded-2xl p-4 bg-muted/10 space-y-1">
+                        <h3 className="font-heading font-semibold text-xs text-muted-foreground uppercase tracking-wider">Rejection</h3>
+                        <p className="text-sm"><span className="font-semibold">{activeDetail.rejection_reason_code}</span>{activeDetail.rejection_note ? ` — ${activeDetail.rejection_note}` : ''}</p>
+                      </div>
+                    )}
+
+                    {activeDetail.payouts && activeDetail.payouts.length > 0 && (
+                      <div className="rounded-2xl bg-muted/10 overflow-hidden divide-y divide-muted/20">
+                        <div className="p-3 bg-muted/20"><h3 className="font-heading font-semibold text-xs text-muted-foreground uppercase tracking-wider">Payout Attempts</h3></div>
+                        {activeDetail.payouts.map(p => (
+                          <div key={p.uuid} className="p-3 flex justify-between items-center">
+                            <div><span className="font-medium block">Attempt #{p.attempt_number}</span><span className="text-xs text-muted-foreground font-mono">{p.provider_transfer_ref ?? p.failure_code ?? '—'}</span></div>
+                            <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-muted text-muted-foreground">{p.status}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {activeDetail.status_history && activeDetail.status_history.length > 0 && (
+                      <div className="rounded-2xl bg-muted/10 overflow-hidden divide-y divide-muted/20">
+                        <div className="p-3 bg-muted/20"><h3 className="font-heading font-semibold text-xs text-muted-foreground uppercase tracking-wider">Status History</h3></div>
+                        {activeDetail.status_history.map((h, idx) => (
+                          <div key={idx} className="p-3 flex justify-between items-center text-sm">
+                            <span>{h.from ? `${h.from} → ${h.to}` : h.to}</span>
+                            <span className="text-xs text-muted-foreground">{formatDateTime(h.at)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                ) : null}
+              </div>
+            </div>
           </div>
         </div>
       )}

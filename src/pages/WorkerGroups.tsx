@@ -1,334 +1,638 @@
-import React, { useState } from 'react';
-import { 
-  Users, 
-  Plus, 
-  Trash2, 
-  Sliders, 
-  Search
+import { useEffect, useState } from 'react';
+import {
+  Users,
+  Search,
+  Edit2,
+  Ban,
+  RotateCcw,
+  Loader2,
+  UserPlus,
+  UserMinus,
+  X
 } from 'lucide-react';
-import { motion, AnimatePresence } from 'framer-motion';
 import type { AuditLog } from '../types/admin';
+import { ApiError } from '../lib/apiClient';
+import { workerGroupApi, type WorkerGroup } from '../lib/api/workerGroup';
+import { workerApi, type WorkerListItem } from '../lib/api/worker';
 
 interface WorkerGroupsProps {
   onAddAuditLog: (log: AuditLog) => void;
 }
 
-interface WorkerGroup {
-  id: string;
-  name: string;
-  description: string;
-  memberCount: number;
-  multiplier: number;
-  minTasksRequired: number;
-  xpBonus: number;
-  status: 'Active' | 'Inactive';
+function generateAuditId(): string {
+  return `AUD-${Math.floor(1000 + Math.random() * 9000)}`;
 }
 
-export default function WorkerGroups({
-  onAddAuditLog
-}: WorkerGroupsProps) {
-  const [groups, setGroups] = useState<WorkerGroup[]>([
-    { id: 'GRP-1', name: 'Starter Tier', description: 'Default worker pool for new registrants. Standard payout rates.', memberCount: 1250, multiplier: 1.0, minTasksRequired: 0, xpBonus: 0, status: 'Active' },
-    { id: 'GRP-2', name: 'Elite Earners', description: 'Top active workers who completed over 50 verified tasks. Earns 1.2x reward multipliers.', memberCount: 340, multiplier: 1.2, minTasksRequired: 50, xpBonus: 100, status: 'Active' },
-    { id: 'GRP-3', name: 'KYC Verified VIP', description: 'Workers with verified Level 2 identity documentation. Direct withdrawals access.', memberCount: 880, multiplier: 1.1, minTasksRequired: 0, xpBonus: 200, status: 'Active' },
-    { id: 'GRP-4', name: 'Special Campaign Team', description: 'Selected workers assigned to premium high-budget sponsor tasks.', memberCount: 85, multiplier: 1.5, minTasksRequired: 100, xpBonus: 500, status: 'Active' }
-  ]);
+function errorMessage(err: unknown): string {
+  if (err instanceof ApiError) return err.message;
+  return 'Something went wrong. Please try again.';
+}
 
+export default function WorkerGroups({ onAddAuditLog }: WorkerGroupsProps) {
+  const [groups, setGroups] = useState<WorkerGroup[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
-  const [isCreatorOpen, setIsCreatorOpen] = useState(false);
-  const [newName, setNewName] = useState('');
-  const [newDesc, setNewDesc] = useState('');
-  const [newMultiplier, setNewMultiplier] = useState('1.0');
-  const [newMinTasks, setNewMinTasks] = useState('0');
-  const [newXpBonus, setNewXpBonus] = useState('0');
-  const [creatorError, setCreatorError] = useState('');
 
-  const handleCreateGroup = (e: React.FormEvent) => {
-    e.preventDefault();
-    setCreatorError('');
+  const [modalMode, setModalMode] = useState<'create' | 'edit' | null>(null);
+  const [editingUuid, setEditingUuid] = useState<string | null>(null);
+  const [formName, setFormName] = useState('');
+  const [formDescription, setFormDescription] = useState('');
+  const [formMultiplier, setFormMultiplier] = useState('1.00');
+  const [formMinTasks, setFormMinTasks] = useState('0');
+  const [formXpBonus, setFormXpBonus] = useState('0');
+  const [formError, setFormError] = useState('');
+  const [formBusy, setFormBusy] = useState(false);
 
-    if (!newName.trim()) { setCreatorError('Group name is required'); return; }
-    if (!newDesc.trim()) { setCreatorError('Description is required'); return; }
+  const [actionBusyUuid, setActionBusyUuid] = useState<string | null>(null);
 
-    const mult = parseFloat(newMultiplier);
-    const minTasks = parseInt(newMinTasks);
-    const xp = parseInt(newXpBonus);
+  const [refreshKey, setRefreshKey] = useState(0);
 
-    if (isNaN(mult) || mult < 1.0) { setCreatorError('Multiplier must be at least 1.0'); return; }
-    if (isNaN(minTasks) || minTasks < 0) { setCreatorError('Minimum tasks must be positive'); return; }
-    if (isNaN(xp) || xp < 0) { setCreatorError('XP bonus must be positive'); return; }
+  // Member management — there is no backend endpoint to list a group's full
+  // membership roster (only a live count), so "recently added this session"
+  // is tracked client-side for admin confirmation rather than pretending to
+  // show a persisted roster we don't have access to.
+  const [membersGroup, setMembersGroup] = useState<WorkerGroup | null>(null);
+  const [memberSearchTerm, setMemberSearchTerm] = useState('');
+  const [debouncedMemberSearch, setDebouncedMemberSearch] = useState('');
+  const [memberSearchResults, setMemberSearchResults] = useState<WorkerListItem[]>([]);
+  const [memberSearchLoading, setMemberSearchLoading] = useState(false);
+  const [memberSearchError, setMemberSearchError] = useState('');
+  const [memberActionBusyUuid, setMemberActionBusyUuid] = useState<string | null>(null);
+  const [memberActionError, setMemberActionError] = useState('');
+  const [sessionMembers, setSessionMembers] = useState<Record<string, WorkerListItem[]>>({});
 
-    const newGroup: WorkerGroup = {
-      id: `GRP-${Math.floor(100 + Math.random() * 900)}`,
-      name: newName.trim(),
-      description: newDesc.trim(),
-      memberCount: 0,
-      multiplier: mult,
-      minTasksRequired: minTasks,
-      xpBonus: xp,
-      status: 'Active'
-    };
-
-    setGroups([...groups, newGroup]);
-    setIsCreatorOpen(false);
-    
-    // reset fields
-    setNewName('');
-    setNewDesc('');
-    setNewMultiplier('1.0');
-    setNewMinTasks('0');
-    setNewXpBonus('0');
-
-    onAddAuditLog({
-      id: `AUD-${Math.floor(1000 + Math.random() * 9000)}`,
-      action: 'Create Worker Group',
-      details: `Created new worker cohort pool: "${newGroup.name}" with reward multiplier of ${newGroup.multiplier}x`,
-      adminName: 'Super Admin',
-      timestamp: new Date().toISOString(),
-      status: 'Success'
-    });
-  };
-
-  const handleDeleteGroup = (id: string) => {
-    const target = groups.find(g => g.id === id);
-    if (!target) return;
-
-    if (target.name === 'Starter Tier') {
-      alert('Cannot delete the default Starter Tier group.');
-      return;
+  useEffect(() => {
+    let cancelled = false;
+    async function load() {
+      setLoading(true);
+      setError('');
+      try {
+        const data = await workerGroupApi.list();
+        if (!cancelled) setGroups(data);
+      } catch (err) {
+        if (!cancelled) setError(errorMessage(err));
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
     }
+    void load();
+    return () => { cancelled = true; };
+  }, [refreshKey]);
 
-    setGroups(groups.filter(g => g.id !== id));
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedMemberSearch(memberSearchTerm), 400);
+    return () => clearTimeout(t);
+  }, [memberSearchTerm]);
 
-    onAddAuditLog({
-      id: `AUD-${Math.floor(1000 + Math.random() * 9000)}`,
-      action: 'Delete Worker Group',
-      details: `Deleted worker cohort pool: "${target.name}" (${target.id})`,
-      adminName: 'Super Admin',
-      timestamp: new Date().toISOString(),
-      status: 'Warning'
-    });
-  };
+  useEffect(() => {
+    if (!membersGroup) return;
+    let cancelled = false;
+    async function search() {
+      setMemberSearchLoading(true);
+      setMemberSearchError('');
+      try {
+        const result = await workerApi.list({ search: debouncedMemberSearch || undefined, per_page: 10, sort: '-created_at' });
+        if (!cancelled) setMemberSearchResults(result.data);
+      } catch (err) {
+        if (!cancelled) setMemberSearchError(errorMessage(err));
+      } finally {
+        if (!cancelled) setMemberSearchLoading(false);
+      }
+    }
+    void search();
+    return () => { cancelled = true; };
+  }, [membersGroup, debouncedMemberSearch]);
 
-  const filteredGroups = groups.filter(g => 
+  function openCreate() {
+    setModalMode('create');
+    setEditingUuid(null);
+    setFormName('');
+    setFormDescription('');
+    setFormMultiplier('1.00');
+    setFormMinTasks('0');
+    setFormXpBonus('0');
+    setFormError('');
+  }
+
+  function openEdit(group: WorkerGroup) {
+    setModalMode('edit');
+    setEditingUuid(group.uuid);
+    setFormName(group.name);
+    setFormDescription(group.description ?? '');
+    setFormMultiplier(String(group.multiplier));
+    setFormMinTasks(String(group.min_tasks_required));
+    setFormXpBonus(String(group.xp_bonus));
+    setFormError('');
+  }
+
+  function closeModal() {
+    setModalMode(null);
+    setEditingUuid(null);
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setFormError('');
+
+    if (!formName.trim()) { setFormError('Group name is required'); return; }
+
+    const multiplier = Number(formMultiplier);
+    const minTasks = Number(formMinTasks);
+    const xpBonus = Number(formXpBonus);
+    if (isNaN(multiplier) || multiplier < 1) { setFormError('Multiplier must be at least 1.00'); return; }
+    if (isNaN(minTasks) || minTasks < 0) { setFormError('Minimum tasks must be zero or greater'); return; }
+    if (isNaN(xpBonus) || xpBonus < 0) { setFormError('XP bonus must be zero or greater'); return; }
+
+    setFormBusy(true);
+    try {
+      const payload = {
+        name: formName.trim(),
+        description: formDescription.trim() || null,
+        multiplier,
+        min_tasks_required: minTasks,
+        xp_bonus: xpBonus,
+      };
+
+      if (modalMode === 'create') {
+        await workerGroupApi.create(payload);
+        onAddAuditLog({
+          id: generateAuditId(),
+          action: 'Create Worker Group',
+          details: `Created worker cohort: "${payload.name}" (multiplier ${payload.multiplier}x)`,
+          adminName: 'Super Admin',
+          timestamp: new Date().toISOString(),
+          status: 'Success'
+        });
+      } else if (editingUuid) {
+        await workerGroupApi.update(editingUuid, payload);
+        onAddAuditLog({
+          id: generateAuditId(),
+          action: 'Update Worker Group',
+          details: `Updated worker cohort: "${payload.name}"`,
+          adminName: 'Super Admin',
+          timestamp: new Date().toISOString(),
+          status: 'Success'
+        });
+      }
+
+      closeModal();
+      setRefreshKey(k => k + 1);
+    } catch (err) {
+      setFormError(errorMessage(err));
+    } finally {
+      setFormBusy(false);
+    }
+  }
+
+  async function handleDeactivate(group: WorkerGroup) {
+    setActionBusyUuid(group.uuid);
+    try {
+      await workerGroupApi.deactivate(group.uuid);
+      setGroups(prev => prev.map(g => g.uuid === group.uuid ? { ...g, is_active: false } : g));
+      onAddAuditLog({
+        id: generateAuditId(),
+        action: 'Deactivate Worker Group',
+        details: `Deactivated worker cohort: "${group.name}"`,
+        adminName: 'Super Admin',
+        timestamp: new Date().toISOString(),
+        status: 'Warning'
+      });
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setActionBusyUuid(null);
+    }
+  }
+
+  async function handleReactivate(group: WorkerGroup) {
+    setActionBusyUuid(group.uuid);
+    try {
+      await workerGroupApi.update(group.uuid, { is_active: true });
+      setGroups(prev => prev.map(g => g.uuid === group.uuid ? { ...g, is_active: true } : g));
+      onAddAuditLog({
+        id: generateAuditId(),
+        action: 'Reactivate Worker Group',
+        details: `Reactivated worker cohort: "${group.name}"`,
+        adminName: 'Super Admin',
+        timestamp: new Date().toISOString(),
+        status: 'Success'
+      });
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setActionBusyUuid(null);
+    }
+  }
+
+  function openMembers(group: WorkerGroup) {
+    setMembersGroup(group);
+    setMemberSearchTerm('');
+    setDebouncedMemberSearch('');
+    setMemberSearchResults([]);
+    setMemberSearchError('');
+    setMemberActionError('');
+  }
+
+  function closeMembers() {
+    setMembersGroup(null);
+  }
+
+  function updateGroupMemberCount(uuid: string, count: number) {
+    setGroups(prev => prev.map(g => g.uuid === uuid ? { ...g, member_count: count } : g));
+    setMembersGroup(prev => (prev && prev.uuid === uuid ? { ...prev, member_count: count } : prev));
+  }
+
+  async function handleAddMember(worker: WorkerListItem) {
+    if (!membersGroup) return;
+    setMemberActionBusyUuid(worker.uuid);
+    setMemberActionError('');
+    try {
+      const result = await workerGroupApi.addMember(membersGroup.uuid, worker.uuid);
+      updateGroupMemberCount(membersGroup.uuid, result.member_count);
+      setSessionMembers(prev => {
+        const existing = prev[membersGroup.uuid] ?? [];
+        if (existing.some(w => w.uuid === worker.uuid)) return prev;
+        return { ...prev, [membersGroup.uuid]: [...existing, worker] };
+      });
+      onAddAuditLog({
+        id: generateAuditId(),
+        action: 'Add Worker Group Member',
+        details: `Added ${worker.full_name} to worker cohort "${membersGroup.name}"`,
+        adminName: 'Super Admin',
+        timestamp: new Date().toISOString(),
+        status: 'Success'
+      });
+    } catch (err) {
+      setMemberActionError(errorMessage(err));
+    } finally {
+      setMemberActionBusyUuid(null);
+    }
+  }
+
+  async function handleRemoveMember(worker: WorkerListItem) {
+    if (!membersGroup) return;
+    setMemberActionBusyUuid(worker.uuid);
+    setMemberActionError('');
+    try {
+      const result = await workerGroupApi.removeMember(membersGroup.uuid, worker.uuid);
+      updateGroupMemberCount(membersGroup.uuid, result.member_count);
+      setSessionMembers(prev => {
+        const existing = prev[membersGroup.uuid] ?? [];
+        return { ...prev, [membersGroup.uuid]: existing.filter(w => w.uuid !== worker.uuid) };
+      });
+      onAddAuditLog({
+        id: generateAuditId(),
+        action: 'Remove Worker Group Member',
+        details: `Removed ${worker.full_name} from worker cohort "${membersGroup.name}"`,
+        adminName: 'Super Admin',
+        timestamp: new Date().toISOString(),
+        status: 'Warning'
+      });
+    } catch (err) {
+      setMemberActionError(errorMessage(err));
+    } finally {
+      setMemberActionBusyUuid(null);
+    }
+  }
+
+  const filteredGroups = groups.filter(g =>
     g.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    g.description.toLowerCase().includes(searchTerm.toLowerCase())
+    (g.description ?? '').toLowerCase().includes(searchTerm.toLowerCase())
   );
 
+  const currentSessionMembers = membersGroup ? (sessionMembers[membersGroup.uuid] ?? []) : [];
+
   return (
-    <div className="space-y-6 font-sans">
+    <div className="space-y-6">
       <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-heading font-semibold tracking-tight">Worker Cohorts & Groups</h1>
-          <p className="text-sm text-muted-foreground">Classify earners into distinct groups, manage payout multipliers, and audit membership thresholds.</p>
+          <h1 className="text-2xl font-heading font-semibold tracking-tight">Worker Cohorts &amp; Groups</h1>
+          <p className="text-sm text-muted-foreground">Classify workers into manually-managed cohorts. Multiplier, minimum tasks, and XP bonus are configured here for future use — they are not yet applied to task rewards, XP grants, or payouts.</p>
         </div>
         <button
-          onClick={() => setIsCreatorOpen(true)}
-          className="bg-primary hover:bg-primary/90 text-primary-foreground text-sm font-bold px-4 py-2.5 rounded-xl shadow-md transition-all flex items-center gap-1.5 cursor-pointer border-none"
+          onClick={openCreate}
+          className="bg-primary hover:bg-primary/90 text-primary-foreground text-sm font-bold px-4 py-2 rounded-xl shadow-sm transition-all flex items-center gap-1.5 cursor-pointer border-none"
         >
-          <Plus className="size-4" />
-          Create Worker Cohort
+          <Users className="size-4" />
+          Create Cohort
         </button>
       </div>
 
-      {/* Search Filter */}
-      <div className="bg-card rounded-2xl p-6 shadow-md border-none">
+      <div className="bg-card rounded-2xl p-6 shadow-sm">
         <div className="relative">
-          <Search className="absolute left-3.5 top-2.5 size-4 text-muted-foreground" />
+          <Search className="absolute left-3 top-2.5 size-4 text-muted-foreground" />
           <input
             type="text"
-            placeholder="Search groups by name or target description..."
+            placeholder="Search cohorts by name or description..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-10 pr-4 py-2 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"
+            className="w-full pl-9 pr-4 py-2 border-none rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45"
           />
         </div>
       </div>
 
-      {/* Grid List */}
-      <AnimatePresence mode="popLayout">
-        <motion.div 
-          layout
-          className="grid grid-cols-1 md:grid-cols-2 gap-6"
-        >
-          {filteredGroups.map(g => (
-            <motion.div 
-              layout
-              initial={{ opacity: 0, scale: 0.95, y: 15 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: -15 }}
-              whileHover={{ y: -4, scale: 1.01 }}
-              transition={{ duration: 0.25 }}
-              key={g.id} 
-              className="bg-card rounded-2xl p-6 shadow-md hover:shadow-xl transition-all duration-300 flex flex-col justify-between border-none"
-            >
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <div className="p-2.5 rounded-xl bg-secondary text-primary border-none">
-                      <Users className="size-4" />
-                    </div>
-                    <div>
-                      <h3 className="font-heading font-bold text-base text-foreground">{g.name}</h3>
-                      <span className="text-sm font-mono text-muted-foreground block mt-0.5">{g.id}</span>
-                    </div>
-                  </div>
-                  <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${
-                    g.status === 'Active' ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/20 dark:text-emerald-400' : 'bg-slate-100 text-slate-400'
-                  }`}>
-                    {g.status}
-                  </span>
-                </div>
-                <p className="text-sm text-muted-foreground leading-relaxed">{g.description}</p>
+      {error && <div className="text-sm text-rose-500 font-semibold">{error}</div>}
+
+      <div className="bg-card rounded-2xl shadow-sm overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="bg-muted/40 border-none text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                <th className="p-4">Name / Description</th>
+                <th className="p-4 text-center">Multiplier</th>
+                <th className="p-4 text-center">Min Tasks</th>
+                <th className="p-4 text-center">XP Bonus</th>
+                <th className="p-4 text-center">Members</th>
+                <th className="p-4 text-center">Status</th>
+                <th className="p-4 text-center">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border text-sm">
+              {loading ? (
+                <tr><td colSpan={7} className="p-8 text-center"><Loader2 className="size-5 animate-spin text-primary inline" /></td></tr>
+              ) : filteredGroups.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="p-8 text-center text-sm text-muted-foreground">
+                    No worker cohorts found. Click "Create Cohort" to add one.
+                  </td>
+                </tr>
+              ) : (
+                filteredGroups.map(group => (
+                  <tr key={group.uuid} className="hover:bg-muted/10 transition-all font-sans">
+                    <td className="p-4">
+                      <div>
+                        <span className="font-semibold text-foreground block">{group.name}</span>
+                        {group.description && (
+                          <span className="text-sm text-muted-foreground block max-w-sm">{group.description}</span>
+                        )}
+                      </div>
+                    </td>
+                    <td className="p-4 text-center font-mono text-foreground">{group.multiplier.toFixed(2)}x</td>
+                    <td className="p-4 text-center font-mono text-foreground">{group.min_tasks_required}</td>
+                    <td className="p-4 text-center font-mono text-foreground">{group.xp_bonus}</td>
+                    <td className="p-4 text-center">
+                      <button
+                        onClick={() => openMembers(group)}
+                        className="font-bold font-mono text-primary hover:underline cursor-pointer border-none bg-transparent"
+                        title="Manage members"
+                      >
+                        {group.member_count}
+                      </button>
+                    </td>
+                    <td className="p-4 text-center">
+                      <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${group.is_active ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400' : 'bg-muted text-muted-foreground'}`}>
+                        {group.is_active ? 'ACTIVE' : 'INACTIVE'}
+                      </span>
+                    </td>
+                    <td className="p-4 text-center">
+                      <div className="flex gap-1 justify-center">
+                        <button
+                          onClick={() => openMembers(group)}
+                          className="p-1.5 text-muted-foreground hover:bg-muted rounded transition-all cursor-pointer border-none"
+                          title="Manage members"
+                        >
+                          <Users className="size-3.5" />
+                        </button>
+                        <button
+                          onClick={() => openEdit(group)}
+                          className="p-1.5 text-muted-foreground hover:bg-muted rounded transition-all cursor-pointer border-none"
+                          title="Edit"
+                        >
+                          <Edit2 className="size-3.5" />
+                        </button>
+                        {group.is_active ? (
+                          <button
+                            onClick={() => void handleDeactivate(group)}
+                            disabled={actionBusyUuid === group.uuid}
+                            className="p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/20 rounded transition-all cursor-pointer border-none disabled:opacity-40"
+                            title="Deactivate"
+                          >
+                            {actionBusyUuid === group.uuid ? <Loader2 className="size-3.5 animate-spin" /> : <Ban className="size-3.5" />}
+                          </button>
+                        ) : (
+                          <button
+                            onClick={() => void handleReactivate(group)}
+                            disabled={actionBusyUuid === group.uuid}
+                            className="p-1.5 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/20 rounded transition-all cursor-pointer border-none disabled:opacity-40"
+                            title="Reactivate"
+                          >
+                            {actionBusyUuid === group.uuid ? <Loader2 className="size-3.5 animate-spin" /> : <RotateCcw className="size-3.5" />}
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {modalMode && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden">
+          <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-xs" onClick={closeModal} />
+
+          <div className="bg-card rounded-2xl shadow-xl w-full max-w-md p-6 relative z-10 mx-4">
+            <h3 className="text-base font-heading font-semibold text-foreground flex items-center gap-2 mb-2">
+              <Users className="size-5 text-primary" />
+              {modalMode === 'create' ? 'Create Worker Cohort' : 'Edit Worker Cohort'}
+            </h3>
+            <p className="text-sm text-muted-foreground mb-4">
+              {modalMode === 'create' ? 'Create a new manually-managed worker cohort.' : 'Update this cohort\'s details.'}
+            </p>
+
+            <form onSubmit={handleSubmit} className="space-y-4 font-sans">
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-muted-foreground uppercase">Name</label>
+                <input
+                  type="text"
+                  placeholder="e.g. Elite Earners"
+                  required
+                  value={formName}
+                  onChange={(e) => setFormName(e.target.value)}
+                  className="w-full border-none p-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45"
+                />
               </div>
 
-              {/* Sub-card statistics summary */}
-              <div className="bg-muted/30 px-4 py-3 rounded-xl mt-4 flex items-center justify-between text-sm border-none">
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-muted-foreground uppercase">Description (optional)</label>
+                <textarea
+                  placeholder="What this cohort is for"
+                  rows={2}
+                  value={formDescription}
+                  onChange={(e) => setFormDescription(e.target.value)}
+                  className="w-full border-none p-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 resize-none"
+                />
+              </div>
+
+              <div className="bg-amber-50 dark:bg-amber-950/20 text-amber-800 dark:text-amber-400 text-xs rounded-xl p-3 leading-relaxed">
+                Multiplier, minimum tasks, and XP bonus are stored for future use only. They do not currently affect task rewards, XP grants, or payouts.
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
                 <div className="space-y-1">
-                  <span className="text-muted-foreground block text-xs font-bold uppercase tracking-wider">Multiplier</span>
-                  <span className="font-bold text-foreground font-mono bg-primary/10 text-primary border-none rounded px-1.5 py-0.5">{g.multiplier}x</span>
+                  <label className="text-xs font-bold text-muted-foreground uppercase">Multiplier</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="1"
+                    required
+                    value={formMultiplier}
+                    onChange={(e) => setFormMultiplier(e.target.value)}
+                    className="w-full border-none p-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45"
+                  />
                 </div>
-                <div className="space-y-1 text-center">
-                  <span className="text-muted-foreground block text-xs font-bold uppercase tracking-wider">Requirements</span>
-                  <span className="font-semibold text-foreground">{g.minTasksRequired > 0 ? `+${g.minTasksRequired} Tasks` : 'Open Entry'}</span>
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-muted-foreground uppercase">Min Tasks</label>
+                  <input
+                    type="number"
+                    min="0"
+                    required
+                    value={formMinTasks}
+                    onChange={(e) => setFormMinTasks(e.target.value)}
+                    className="w-full border-none p-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45"
+                  />
                 </div>
-                <div className="space-y-1 text-right">
-                  <span className="text-muted-foreground block text-xs font-bold uppercase tracking-wider">Earners</span>
-                  <span className="font-bold text-foreground font-mono">{g.memberCount.toLocaleString()}</span>
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-muted-foreground uppercase">XP Bonus</label>
+                  <input
+                    type="number"
+                    min="0"
+                    required
+                    value={formXpBonus}
+                    onChange={(e) => setFormXpBonus(e.target.value)}
+                    className="w-full border-none p-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45"
+                  />
                 </div>
               </div>
 
-              <div className="mt-4 pt-1 flex justify-end gap-2" onClick={(e) => e.stopPropagation()}>
-                <button 
-                  onClick={() => handleDeleteGroup(g.id)}
-                  disabled={g.name === 'Starter Tier'}
-                  className="p-2 hover:bg-rose-50 dark:hover:bg-rose-950/20 text-rose-500 rounded-xl transition-all border-none cursor-pointer disabled:opacity-30 disabled:hover:bg-transparent"
-                  title="Delete group cohort"
+              {formError && (
+                <div className="text-sm text-rose-500 font-semibold">{formError}</div>
+              )}
+
+              <div className="flex gap-2 justify-end pt-2">
+                <button
+                  type="button"
+                  onClick={closeModal}
+                  className="bg-card border-none hover:bg-muted text-foreground text-sm font-semibold px-4 py-2 rounded-xl transition-all cursor-pointer"
                 >
-                  <Trash2 className="size-4" />
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={formBusy}
+                  className="bg-primary hover:bg-primary/95 text-primary-foreground text-sm font-bold px-4 py-2 rounded-xl shadow-sm transition-all cursor-pointer disabled:opacity-40 flex items-center gap-1.5"
+                >
+                  {formBusy && <Loader2 className="size-3.5 animate-spin" />}
+                  {modalMode === 'create' ? 'Create Cohort' : 'Save Changes'}
                 </button>
               </div>
-            </motion.div>
-          ))}
-        </motion.div>
-      </AnimatePresence>
-
-      {/* Creator Modal Overlay */}
-      <AnimatePresence>
-        {isCreatorOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden">
-            <motion.div 
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="absolute inset-0 bg-slate-900/40 backdrop-blur-xs" 
-              onClick={() => setIsCreatorOpen(false)} 
-            />
-            
-            <motion.div 
-              initial={{ scale: 0.95, opacity: 0, y: 15 }}
-              animate={{ scale: 1, opacity: 1, y: 0 }}
-              exit={{ scale: 0.95, opacity: 0, y: 15 }}
-              transition={{ duration: 0.25 }}
-              className="bg-card rounded-3xl shadow-2xl w-full max-w-md p-6 relative z-10 mx-4 border-none"
-            >
-              <h3 className="text-lg font-heading font-semibold text-foreground flex items-center gap-2 mb-2">
-                <Sliders className="size-5 text-primary" />
-                Create Group Cohort
-              </h3>
-              <p className="text-sm text-muted-foreground mb-4">
-                Configure rewards multipliers and task metrics requirements to isolate high-performing worker cohorts.
-              </p>
-
-              <form onSubmit={handleCreateGroup} className="space-y-4 font-sans">
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider block">Cohort Name</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Verified Telegram Operators"
-                    required
-                    value={newName}
-                    onChange={(e) => setNewName(e.target.value)}
-                    className="w-full p-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider block">Description</label>
-                  <textarea
-                    placeholder="e.g. VIP cohort requiring phone and KYC identification check. Restricts payout allocations."
-                    rows={2}
-                    required
-                    value={newDesc}
-                    onChange={(e) => setNewDesc(e.target.value)}
-                    className="w-full p-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"
-                  />
-                </div>
-
-                <div className="grid grid-cols-3 gap-2">
-                  <div className="space-y-1">
-                    <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider block">Multiplier</label>
-                    <input
-                      type="number"
-                      step="0.1"
-                      min="1.0"
-                      placeholder="1.2"
-                      required
-                      value={newMultiplier}
-                      onChange={(e) => setNewMultiplier(e.target.value)}
-                      className="w-full p-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider block">Min Tasks</label>
-                    <input
-                      type="number"
-                      min="0"
-                      placeholder="50"
-                      required
-                      value={newMinTasks}
-                      onChange={(e) => setNewMinTasks(e.target.value)}
-                      className="w-full p-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider block">XP Bonus</label>
-                    <input
-                      type="number"
-                      min="0"
-                      placeholder="100"
-                      required
-                      value={newXpBonus}
-                      onChange={(e) => setNewXpBonus(e.target.value)}
-                      className="w-full p-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"
-                    />
-                  </div>
-                </div>
-
-                {creatorError && (
-                  <div className="text-sm text-rose-500 font-semibold">{creatorError}</div>
-                )}
-
-                <div className="flex gap-2 justify-end pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setIsCreatorOpen(false)}
-                    className="bg-muted hover:bg-muted/80 text-foreground text-sm font-semibold px-4 py-2.5 rounded-xl transition-all border-none cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    className="bg-primary hover:bg-primary/90 text-primary-foreground text-sm font-bold px-4 py-2.5 rounded-xl shadow-md transition-all cursor-pointer border-none"
-                  >
-                    Create Cohort
-                  </button>
-                </div>
-              </form>
-            </motion.div>
+            </form>
           </div>
-        )}
-      </AnimatePresence>
+        </div>
+      )}
+
+      {membersGroup && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden">
+          <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-xs" onClick={closeMembers} />
+
+          <div className="bg-card rounded-2xl shadow-xl w-full max-w-lg p-6 relative z-10 mx-4 max-h-[85vh] overflow-y-auto">
+            <div className="flex items-start justify-between mb-2">
+              <div>
+                <h3 className="text-base font-heading font-semibold text-foreground flex items-center gap-2">
+                  <Users className="size-5 text-primary" />
+                  Manage Members — {membersGroup.name}
+                </h3>
+                <p className="text-sm text-muted-foreground mt-1">{membersGroup.member_count} member{membersGroup.member_count === 1 ? '' : 's'} currently in this cohort.</p>
+              </div>
+              <button onClick={closeMembers} className="p-1.5 text-muted-foreground hover:bg-muted rounded transition-all cursor-pointer border-none">
+                <X className="size-4" />
+              </button>
+            </div>
+
+            {memberActionError && <div className="text-sm text-rose-500 font-semibold mb-2">{memberActionError}</div>}
+
+            <div className="space-y-1 mb-4">
+              <label className="text-xs font-bold text-muted-foreground uppercase">Search Workers</label>
+              <div className="relative">
+                <Search className="absolute left-3 top-2.5 size-4 text-muted-foreground" />
+                <input
+                  type="text"
+                  placeholder="Search by name, username, or email..."
+                  value={memberSearchTerm}
+                  onChange={(e) => setMemberSearchTerm(e.target.value)}
+                  className="w-full pl-9 pr-4 py-2 border-none rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45"
+                />
+              </div>
+            </div>
+
+            <div className="bg-muted/20 rounded-xl divide-y divide-border max-h-60 overflow-y-auto mb-4">
+              {memberSearchLoading ? (
+                <div className="p-4 text-center"><Loader2 className="size-4 animate-spin text-primary inline" /></div>
+              ) : memberSearchError ? (
+                <div className="p-4 text-center text-sm text-rose-500">{memberSearchError}</div>
+              ) : memberSearchResults.length === 0 ? (
+                <div className="p-4 text-center text-sm text-muted-foreground">No workers found.</div>
+              ) : (
+                memberSearchResults.map(worker => {
+                  const isSessionMember = currentSessionMembers.some(w => w.uuid === worker.uuid);
+                  return (
+                    <div key={worker.uuid} className="p-3 flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-sm font-semibold text-foreground truncate">{worker.full_name}</div>
+                        <div className="text-xs text-muted-foreground truncate">{worker.email}</div>
+                      </div>
+                      <div className="flex gap-1 shrink-0">
+                        <button
+                          onClick={() => void handleAddMember(worker)}
+                          disabled={memberActionBusyUuid === worker.uuid}
+                          className="p-1.5 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/20 rounded transition-all cursor-pointer border-none disabled:opacity-40"
+                          title="Add to cohort"
+                        >
+                          {memberActionBusyUuid === worker.uuid ? <Loader2 className="size-3.5 animate-spin" /> : <UserPlus className="size-3.5" />}
+                        </button>
+                        <button
+                          onClick={() => void handleRemoveMember(worker)}
+                          disabled={memberActionBusyUuid === worker.uuid}
+                          className="p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/20 rounded transition-all cursor-pointer border-none disabled:opacity-40"
+                          title="Remove from cohort"
+                        >
+                          {memberActionBusyUuid === worker.uuid ? <Loader2 className="size-3.5 animate-spin" /> : <UserMinus className="size-3.5" />}
+                        </button>
+                      </div>
+                      {isSessionMember && (
+                        <span className="text-xs font-bold text-emerald-600 shrink-0">Added</span>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            {currentSessionMembers.length > 0 && (
+              <div>
+                <label className="text-xs font-bold text-muted-foreground uppercase block mb-1.5">Added This Session</label>
+                <div className="space-y-1.5">
+                  {currentSessionMembers.map(worker => (
+                    <div key={worker.uuid} className="flex items-center justify-between bg-muted/30 rounded-lg px-3 py-2">
+                      <span className="text-sm text-foreground">{worker.full_name}</span>
+                      <button
+                        onClick={() => void handleRemoveMember(worker)}
+                        disabled={memberActionBusyUuid === worker.uuid}
+                        className="text-xs font-semibold text-rose-500 hover:underline cursor-pointer border-none bg-transparent disabled:opacity-40"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

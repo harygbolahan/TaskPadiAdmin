@@ -1,73 +1,79 @@
-import React, { useState } from 'react';
-import { 
-  Search, 
-  Filter, 
-  Terminal, 
-  CheckCircle, 
-  XCircle,
-  AlertTriangle,
+import { Fragment, useEffect, useState } from 'react';
+import {
+  Terminal,
   ChevronDown,
-  ChevronUp
+  ChevronUp,
+  Loader2,
+  ChevronLeft,
+  ChevronRight
 } from 'lucide-react';
-import type { AuditLog } from '../types/admin';
+import { ApiError } from '../lib/apiClient';
+import { auditLogApi, type AuditLogEntry, type PageInfo } from '../lib/api/auditLog';
 
-// Extend AuditLog type internally to match prompt: Old Value, New Value, IP, Browser
-interface DetailedAuditLog extends AuditLog {
-  oldValue?: string;
-  newValue?: string;
-  ipAddress: string;
-  browser: string;
+function errorMessage(err: unknown): string {
+  if (err instanceof ApiError) return err.message;
+  return 'Something went wrong. Please try again.';
 }
 
-interface AuditLogsProps {
-  auditLogs: AuditLog[];
+function formatDateTime(iso: string | null): string {
+  return iso ? new Date(iso).toLocaleString() : '—';
 }
 
-export default function AuditLogs({
-  auditLogs
-}: AuditLogsProps) {
-  const [searchTerm, setSearchTerm] = useState('');
-  const [statusFilter, setStatusFilter] = useState('All');
-  
-  // Expanded log row state for details
-  const [expandedLogId, setExpandedLogId] = useState<string | null>(null);
+function auditableBasename(fqcn: string): string {
+  const parts = fqcn.split('\\');
+  return parts[parts.length - 1] || fqcn;
+}
 
-  // Extend initial mock audit logs to include required fields
-  const mockDetailedLogs: DetailedAuditLog[] = auditLogs.map((log, idx) => {
-    let details: Partial<DetailedAuditLog> = {
-      ipAddress: idx === 0 ? '102.89.44.12' : idx === 1 ? '197.210.64.12' : '102.89.23.45',
-      browser: 'Chrome 124.0 / macOS Catalina',
-      oldValue: idx === 1 ? 'Kuda, access' : undefined,
-      newValue: idx === 1 ? 'Kuda, access, Moniepoint' : undefined
-    };
-    return { ...log, ...details } as DetailedAuditLog;
-  });
+export default function AuditLogs() {
+  const [actionPrefix, setActionPrefix] = useState('');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [page, setPage] = useState(1);
+  const perPage = 25;
 
-  const filteredLogs = mockDetailedLogs.filter(log => {
-    const matchesSearch = 
-      log.action.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      log.details.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      log.adminName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      log.id.toLowerCase().includes(searchTerm.toLowerCase());
+  const [logs, setLogs] = useState<AuditLogEntry[]>([]);
+  const [pageInfo, setPageInfo] = useState<PageInfo | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [expandedUuid, setExpandedUuid] = useState<string | null>(null);
 
-    const matchesStatus = statusFilter === 'All' || log.status === statusFilter;
-    return matchesSearch && matchesStatus;
-  });
-
-  const toggleRowExpand = (id: string) => {
-    if (expandedLogId === id) {
-      setExpandedLogId(null);
-    } else {
-      setExpandedLogId(id);
+  useEffect(() => {
+    let cancelled = false;
+    async function load() {
+      setLoading(true);
+      setError('');
+      try {
+        const result = await auditLogApi.list({
+          action_prefix: actionPrefix.trim() || undefined,
+          date_from: dateFrom || undefined,
+          date_to: dateTo || undefined,
+          page,
+          per_page: perPage,
+        });
+        if (!cancelled) {
+          setLogs(result.data);
+          setPageInfo(result.pageInfo);
+        }
+      } catch (err) {
+        if (!cancelled) setError(errorMessage(err));
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
     }
-  };
+    void load();
+    return () => { cancelled = true; };
+  }, [actionPrefix, dateFrom, dateTo, page]);
+
+  function toggleRowExpand(uuid: string) {
+    setExpandedUuid(expandedUuid === uuid ? null : uuid);
+  }
 
   return (
     <div className="space-y-6">
       <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-heading font-semibold tracking-tight">Operations Audit Logs</h1>
-          <p className="text-sm text-muted-foreground">Audit every administrative modification, track browser signatures, and inspect before/after properties comparison values.</p>
+          <p className="text-sm text-muted-foreground">Append-only trail of every administrative action, written by the backend at the moment it happens.</p>
         </div>
       </div>
 
@@ -75,28 +81,31 @@ export default function AuditLogs({
       <div className="bg-card rounded-2xl p-6 shadow-sm space-y-4">
         <div className="flex flex-col md:flex-row md:items-center gap-3">
           <div className="relative flex-1">
-            <Search className="absolute left-3 top-2.5 size-4 text-muted-foreground" />
+            <Terminal className="absolute left-3 top-2.5 size-4 text-muted-foreground" />
             <input
               type="text"
-              placeholder="Search audit logs by admin, action title, reference, or details..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Action prefix (e.g. admin., withdrawal., campaign.)"
+              value={actionPrefix}
+              onChange={(e) => { setActionPrefix(e.target.value); setPage(1); }}
               className="w-full pl-9 pr-4 py-2 border-none rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45"
             />
           </div>
-
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+          <input
+            type="date"
+            value={dateFrom}
+            onChange={(e) => { setDateFrom(e.target.value); setPage(1); }}
             className="text-sm border-none rounded-xl px-2.5 py-2 bg-muted/40 font-medium focus:outline-none focus:ring-2 focus:ring-primary/45 text-foreground"
-          >
-            <option value="All">All Statuses</option>
-            <option value="Success">Success</option>
-            <option value="Warning">Warning</option>
-            <option value="Failed">Failed</option>
-          </select>
+          />
+          <input
+            type="date"
+            value={dateTo}
+            onChange={(e) => { setDateTo(e.target.value); setPage(1); }}
+            className="text-sm border-none rounded-xl px-2.5 py-2 bg-muted/40 font-medium focus:outline-none focus:ring-2 focus:ring-primary/45 text-foreground"
+          />
         </div>
       </div>
+
+      {error && <div className="text-sm text-rose-500 font-semibold">{error}</div>}
 
       {/* Table */}
       <div className="bg-card rounded-2xl shadow-sm overflow-hidden">
@@ -104,91 +113,85 @@ export default function AuditLogs({
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-muted/40 border-none text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                <th className="p-4 w-12 text-center">Audit ID</th>
-                <th className="p-4">Administrative Admin</th>
+                <th className="p-4">Actor</th>
                 <th className="p-4">Action</th>
-                <th className="p-4">Details Description</th>
-                <th className="p-4">Client IP Address</th>
+                <th className="p-4">Auditable</th>
                 <th className="p-4">Timestamp</th>
-                <th className="p-4">Status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border font-sans font-medium text-foreground">
-              {filteredLogs.map(log => {
-                const isExpanded = expandedLogId === log.id;
-                return (
-                  <React.Fragment key={log.id}>
-                    <tr 
-                      onClick={() => toggleRowExpand(log.id)}
-                      className="hover:bg-muted/10 transition-all cursor-pointer"
-                    >
-                      <td className="p-4 font-mono text-muted-foreground text-center">
-                        {log.id}
-                      </td>
-                      <td className="p-4 font-semibold">
-                        {log.adminName}
-                      </td>
-                      <td className="p-4 text-foreground font-semibold">
-                        {log.action}
-                      </td>
-                      <td className="p-4 text-muted-foreground max-w-xs truncate" title={log.details}>
-                        {log.details}
-                      </td>
-                      <td className="p-4 font-mono text-muted-foreground">
-                        {log.ipAddress}
-                      </td>
-                      <td className="p-4 text-muted-foreground">
-                        {new Date(log.timestamp).toLocaleString()}
-                      </td>
-                      <td className="p-4">
-                        <span className={`inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full ${
-                          log.status === 'Success' ? 'bg-emerald-50 text-emerald-700' :
-                          log.status === 'Warning' ? 'bg-amber-50 text-amber-700' : 'bg-rose-50 text-rose-700'
-                        }`}>
-                          {log.status === 'Success' ? (
-                            <CheckCircle className="size-3 text-emerald-500" />
-                          ) : log.status === 'Warning' ? (
-                            <AlertTriangle className="size-3 text-amber-500" />
-                          ) : (
-                            <XCircle className="size-3 text-rose-500" />
-                          )}
-                          {log.status}
-                        </span>
-                      </td>
-                    </tr>
-
-                    {/* Expand Details row comparing Old and New Values */}
-                    {isExpanded && (
-                      <tr className="bg-muted/10">
-                        <td colSpan={7} className="p-4 space-y-3 font-sans text-sm">
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                            <div className="border-none rounded-xl p-3 bg-card space-y-1">
-                              <span className="text-xs text-muted-foreground font-bold uppercase">Before / Old Value</span>
-                              <div className="font-mono text-sm text-rose-600 bg-rose-50/50 dark:bg-rose-950/15 p-2 rounded border">
-                                {log.oldValue || 'NULL (No prior state)'}
-                              </div>
-                            </div>
-                            <div className="border-none rounded-xl p-3 bg-card space-y-1">
-                              <span className="text-xs text-muted-foreground font-bold uppercase">After / New Value</span>
-                              <div className="font-mono text-sm text-emerald-600 bg-emerald-50/50 dark:bg-emerald-950/15 p-2 rounded border">
-                                {log.newValue || 'NULL (State finalized)'}
-                              </div>
-                            </div>
-                          </div>
-                          <div className="flex justify-between text-sm text-muted-foreground px-1">
-                            <span>Client User Agent: <strong>{log.browser}</strong></span>
-                            <span>Operation Node: <strong>US-EAST-VERCEL</strong></span>
-                          </div>
+              {loading ? (
+                <tr><td colSpan={4} className="p-8 text-center"><Loader2 className="size-5 animate-spin text-primary inline" /></td></tr>
+              ) : logs.length === 0 ? (
+                <tr><td colSpan={4} className="p-8 text-center text-sm text-muted-foreground">No audit entries found matching this filter.</td></tr>
+              ) : (
+                logs.map(log => {
+                  const isExpanded = expandedUuid === log.uuid;
+                  const hasDetail = log.changes !== null || log.context !== null;
+                  return (
+                    <Fragment key={log.uuid}>
+                      <tr
+                        onClick={() => hasDetail && toggleRowExpand(log.uuid)}
+                        className={`hover:bg-muted/10 transition-all ${hasDetail ? 'cursor-pointer' : ''}`}
+                      >
+                        <td className="p-4">
+                          <span className="font-semibold block">{log.actor?.full_name ?? 'System'}</span>
+                          <span className="text-xs text-muted-foreground font-mono uppercase">{log.actor_type}</span>
                         </td>
+                        <td className="p-4 text-foreground font-semibold font-mono flex items-center gap-1.5">
+                          {log.action}
+                          {hasDetail && (isExpanded ? <ChevronUp className="size-3.5 text-muted-foreground" /> : <ChevronDown className="size-3.5 text-muted-foreground" />)}
+                        </td>
+                        <td className="p-4 text-muted-foreground font-mono text-xs">
+                          {auditableBasename(log.auditable_type)} #{log.auditable_id}
+                        </td>
+                        <td className="p-4 text-muted-foreground">{formatDateTime(log.created_at)}</td>
                       </tr>
-                    )}
-                  </React.Fragment>
-                );
-              })}
+
+                      {isExpanded && hasDetail && (
+                        <tr className="bg-muted/10">
+                          <td colSpan={4} className="p-4 space-y-3 font-sans text-sm">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                              <div className="border-none rounded-xl p-3 bg-card space-y-1">
+                                <span className="text-xs text-muted-foreground font-bold uppercase">Changes</span>
+                                <pre className="font-mono text-xs text-foreground bg-muted/40 p-2 rounded overflow-x-auto">
+                                  {log.changes ? JSON.stringify(log.changes, null, 2) : 'null'}
+                                </pre>
+                              </div>
+                              <div className="border-none rounded-xl p-3 bg-card space-y-1">
+                                <span className="text-xs text-muted-foreground font-bold uppercase">Context</span>
+                                <pre className="font-mono text-xs text-foreground bg-muted/40 p-2 rounded overflow-x-auto">
+                                  {log.context ? JSON.stringify(log.context, null, 2) : 'null'}
+                                </pre>
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  );
+                })
+              )}
             </tbody>
           </table>
         </div>
       </div>
+
+      {pageInfo && pageInfo.lastPage > 1 && (
+        <div className="bg-card rounded-2xl shadow-sm px-5 py-4 flex items-center justify-between text-sm">
+          <span className="text-muted-foreground">
+            Page <strong className="text-foreground">{pageInfo.currentPage}</strong> of <strong className="text-foreground">{pageInfo.lastPage}</strong> — <strong className="text-foreground">{pageInfo.total}</strong> entries
+          </span>
+          <div className="flex gap-1.5">
+            <button disabled={page === 1} onClick={() => setPage(p => p - 1)} className="bg-muted hover:bg-muted/80 text-foreground rounded-xl px-4 py-2 disabled:opacity-40 font-semibold transition-all border-none cursor-pointer flex items-center gap-1">
+              <ChevronLeft className="size-4" /> Previous
+            </button>
+            <button disabled={page === pageInfo.lastPage} onClick={() => setPage(p => p + 1)} className="bg-muted hover:bg-muted/80 text-foreground rounded-xl px-4 py-2 disabled:opacity-40 font-semibold transition-all border-none cursor-pointer flex items-center gap-1">
+              Next <ChevronRight className="size-4" />
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

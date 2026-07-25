@@ -1,169 +1,264 @@
-import React, { useState } from 'react';
-import { 
-  Search, 
-  Download, 
-  Filter, 
-  ArrowUpRight, 
-  ArrowDownRight,
-  RefreshCw
+import { useEffect, useState } from 'react';
+import {
+  Search,
+  Loader2,
+  ShieldCheck,
+  ShieldAlert,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
-import type { LedgerEntry } from '../types/admin';
+import { ApiError } from '../lib/apiClient';
+import { workerApi } from '../lib/api/worker';
+import { ledgerApi, type LedgerAccountItem, type LedgerEntryItem, type LedgerAccountType, type LedgerReconciliation } from '../lib/api/ledger';
+import type { PageInfo } from '../lib/api/worker';
 
-interface WalletTransactionsProps {
-  ledgerLogs: LedgerEntry[];
+function errorMessage(err: unknown): string {
+  if (err instanceof ApiError) return err.message;
+  return 'Something went wrong. Please try again.';
 }
 
-export default function WalletTransactions({
-  ledgerLogs
-}: WalletTransactionsProps) {
+const TYPE_LABEL: Record<LedgerAccountType, string> = {
+  WORKER_PENDING: 'Pending',
+  WORKER_AVAILABLE: 'Available',
+  WORKER_BONUS: 'Bonus',
+  SYSTEM: 'System',
+};
+
+function formatKobo(kobo: number): string {
+  return `₦${(kobo / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+export default function WalletTransactions() {
+  const [reconciliation, setReconciliation] = useState<LedgerReconciliation | null>(null);
+  const [reconciliationError, setReconciliationError] = useState('');
+
   const [searchTerm, setSearchTerm] = useState('');
-  const [typeFilter, setTypeFilter] = useState('All');
-  const [statusFilter, setStatusFilter] = useState('All');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [matchedWorkerName, setMatchedWorkerName] = useState('');
+  const [typeFilter, setTypeFilter] = useState<LedgerAccountType | 'ALL'>('ALL');
 
-  const filteredLogs = ledgerLogs.filter(log => {
-    const matchesSearch = 
-      log.workerName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      log.workerId.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      log.id.toLowerCase().includes(searchTerm.toLowerCase());
+  const [accounts, setAccounts] = useState<LedgerAccountItem[]>([]);
+  const [accountsLoading, setAccountsLoading] = useState(true);
+  const [accountsError, setAccountsError] = useState('');
+  const [accountsPage, setAccountsPage] = useState(1);
+  const [accountsPageInfo, setAccountsPageInfo] = useState<PageInfo | null>(null);
 
-    const matchesType = typeFilter === 'All' || log.type === typeFilter;
-    const matchesStatus = statusFilter === 'All' || log.status === statusFilter;
+  const [activeAccount, setActiveAccount] = useState<LedgerAccountItem | null>(null);
+  const [entries, setEntries] = useState<LedgerEntryItem[]>([]);
+  const [entriesLoading, setEntriesLoading] = useState(false);
+  const [entriesError, setEntriesError] = useState('');
+  const [entriesPage, setEntriesPage] = useState(1);
+  const [entriesPageInfo, setEntriesPageInfo] = useState<PageInfo | null>(null);
 
-    return matchesSearch && matchesType && matchesStatus;
-  });
+  useEffect(() => {
+    void (async () => {
+      try {
+        setReconciliation(await ledgerApi.reconciliation());
+      } catch (err) {
+        setReconciliationError(errorMessage(err));
+      }
+    })();
+  }, []);
 
-  const exportLedgerCSV = () => {
-    const link = document.createElement('a');
-    link.href = 'data:text/csv;charset=utf-8,TransactionID,WorkerID,WorkerName,Type,Amount,Timestamp,Status\n' +
-      ledgerLogs.map(l => `"${l.id}","${l.workerId}","${l.workerName}","${l.type}",${l.amount},"${l.timestamp}","${l.status}"`).join('\n');
-    link.setAttribute('download', 'tasker_ledger_transactions.csv');
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(searchTerm), 400);
+    return () => clearTimeout(t);
+  }, [searchTerm]);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function resolveWorkerUuid(): Promise<string | undefined> {
+      if (!debouncedSearch.trim()) { if (!cancelled) setMatchedWorkerName(''); return undefined; }
+      const result = await workerApi.list({ search: debouncedSearch, per_page: 5 });
+      if (!cancelled) setMatchedWorkerName(result.data[0]?.full_name ?? '');
+      return result.data[0]?.uuid;
+    }
+    async function load() {
+      setAccountsLoading(true);
+      setAccountsError('');
+      try {
+        const workerUuid = await resolveWorkerUuid();
+        const result = await ledgerApi.accounts({
+          type: typeFilter === 'ALL' ? undefined : typeFilter,
+          worker_uuid: workerUuid,
+          page: accountsPage,
+          per_page: 15,
+        });
+        if (!cancelled) {
+          setAccounts(result.data);
+          setAccountsPageInfo(result.pageInfo);
+        }
+      } catch (err) {
+        if (!cancelled) setAccountsError(errorMessage(err));
+      } finally {
+        if (!cancelled) setAccountsLoading(false);
+      }
+    }
+    void load();
+    return () => { cancelled = true; };
+  }, [debouncedSearch, typeFilter, accountsPage]);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function load() {
+      if (!activeAccount) { setEntries([]); setEntriesPageInfo(null); return; }
+      setEntriesLoading(true);
+      setEntriesError('');
+      try {
+        const result = await ledgerApi.entries(activeAccount.uuid, entriesPage);
+        if (!cancelled) {
+          setEntries(result.data);
+          setEntriesPageInfo(result.pageInfo);
+        }
+      } catch (err) {
+        if (!cancelled) setEntriesError(errorMessage(err));
+      } finally {
+        if (!cancelled) setEntriesLoading(false);
+      }
+    }
+    void load();
+    return () => { cancelled = true; };
+  }, [activeAccount, entriesPage]);
+
+  function selectAccount(account: LedgerAccountItem) {
+    setActiveAccount(account);
+    setEntriesPage(1);
+  }
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-heading font-semibold tracking-tight">Financial Ledger Logs</h1>
-          <p className="text-sm text-muted-foreground">Audit general transactions, export CSV spreadsheets summaries, and track payment disbursements logs.</p>
-        </div>
-        <button
-          onClick={exportLedgerCSV}
-          className="bg-card hover:bg-muted text-foreground border-none rounded-xl px-4 py-2 text-sm font-semibold flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
-        >
-          <Download className="size-4" />
-          Export Ledger (.CSV)
-        </button>
+      <div>
+        <h1 className="text-2xl font-heading font-semibold tracking-tight">Ledger Explorer</h1>
+        <p className="text-sm text-muted-foreground">Browse chart-of-accounts entries and verify system-wide balance integrity.</p>
       </div>
 
-      {/* Filters */}
-      <div className="bg-card rounded-2xl p-6 shadow-sm space-y-4">
-        <div className="flex flex-col md:flex-row md:items-center gap-3">
-          <div className="relative flex-1">
-            <Search className="absolute left-3 top-2.5 size-4 text-muted-foreground" />
-            <input
-              type="text"
-              placeholder="Search ledger by transaction reference, worker name, or ID..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-9 pr-4 py-2 border-none rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45"
-            />
-          </div>
+      {reconciliationError ? (
+        <div className="text-sm text-rose-500 font-semibold">{reconciliationError}</div>
+      ) : reconciliation && (
+        <div className={`rounded-2xl p-4 shadow-sm flex items-center gap-2.5 text-sm font-semibold ${reconciliation.balanced ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/20 dark:text-emerald-400' : 'bg-rose-50 text-rose-700 dark:bg-rose-950/20 dark:text-rose-400'}`}>
+          {reconciliation.balanced ? <ShieldCheck className="size-4.5" /> : <ShieldAlert className="size-4.5" />}
+          {reconciliation.balanced ? 'Ledger is balanced — no drift detected.' : `Ledger drift detected across ${reconciliation.drift.length} account(s).`}
+        </div>
+      )}
 
-          <div className="flex gap-2">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Accounts browser */}
+        <div className="lg:col-span-5 bg-card rounded-2xl shadow-sm overflow-hidden flex flex-col h-130">
+          <div className="p-4 bg-muted/20 space-y-3">
+            <div className="relative">
+              <Search className="absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
+              <input
+                type="text"
+                placeholder="Search by worker name..."
+                value={searchTerm}
+                onChange={(e) => { setSearchTerm(e.target.value); setAccountsPage(1); }}
+                className="w-full pl-8 pr-3 py-2 border-none rounded-xl text-sm bg-muted/40 focus:outline-none focus:ring-2 focus:ring-primary/45 text-foreground"
+              />
+            </div>
+            {debouncedSearch.trim() && (
+              <span className="text-xs text-muted-foreground font-medium block">
+                {matchedWorkerName ? `Filtering to accounts for: ${matchedWorkerName}` : 'No matching worker found.'}
+              </span>
+            )}
             <select
               value={typeFilter}
-              onChange={(e) => setTypeFilter(e.target.value)}
-              className="text-sm border-none rounded-xl px-2.5 py-2 bg-muted/40 font-medium focus:outline-none focus:ring-2 focus:ring-primary/45 text-foreground"
+              onChange={(e) => { setTypeFilter(e.target.value as LedgerAccountType | 'ALL'); setAccountsPage(1); }}
+              className="w-full text-sm border-none rounded-xl px-2.5 py-2 bg-muted/40 font-medium focus:outline-none focus:ring-2 focus:ring-primary/45 text-foreground"
             >
-              <option value="All">All Entry Types</option>
-              <option value="Earning">Earning</option>
-              <option value="Bonus">Bonus</option>
-              <option value="Withdrawal">Withdrawal</option>
-              <option value="Referral Commission">Referral Commission</option>
-            </select>
-
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="text-sm border-none rounded-xl px-2.5 py-2 bg-muted/40 font-medium focus:outline-none focus:ring-2 focus:ring-primary/45 text-foreground"
-            >
-              <option value="All">All Statuses</option>
-              <option value="Completed">Completed</option>
-              <option value="Pending">Pending</option>
-              <option value="Failed">Failed</option>
+              <option value="ALL">All Account Types</option>
+              <option value="WORKER_AVAILABLE">Available</option>
+              <option value="WORKER_PENDING">Pending</option>
+              <option value="WORKER_BONUS">Bonus</option>
+              <option value="SYSTEM">System</option>
             </select>
           </div>
-        </div>
-      </div>
 
-      {/* Table */}
-      <div className="bg-card rounded-2xl shadow-sm overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="bg-muted/40 border-none text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                <th className="p-4">Reference ID</th>
-                <th className="p-4">Worker ID / Name</th>
-                <th className="p-4">Transaction Type</th>
-                <th className="p-4 text-right">Amount</th>
-                <th className="p-4">Timestamp</th>
-                <th className="p-4">Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border text-sm">
-              {filteredLogs.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="p-8 text-center text-sm text-muted-foreground">
-                    No ledger entries found matching criteria.
-                  </td>
-                </tr>
-              ) : (
-                filteredLogs.map(log => (
-                  <tr key={log.id} className="hover:bg-muted/10 transition-all font-sans">
-                    <td className="p-4 font-mono font-semibold text-muted-foreground">
-                      {log.id}
-                    </td>
-                    <td className="p-4">
-                      <div>
-                        <span className="font-semibold text-foreground block">{log.workerName}</span>
-                        <span className="text-sm text-muted-foreground font-mono">{log.workerId}</span>
-                      </div>
-                    </td>
-                    <td className="p-4">
-                      <span className={`inline-flex items-center gap-1 font-semibold ${
-                        log.type === 'Withdrawal' ? 'text-rose-500' : 'text-emerald-500'
-                      }`}>
-                        {log.type === 'Withdrawal' ? (
-                          <ArrowDownRight className="size-3.5" />
-                        ) : (
-                          <ArrowUpRight className="size-3.5" />
-                        )}
-                        {log.type}
-                      </span>
-                    </td>
-                    <td className="p-4 text-right font-semibold font-mono text-foreground">
-                      ₦{log.amount.toLocaleString()}
-                    </td>
-                    <td className="p-4 text-muted-foreground">
-                      {new Date(log.timestamp).toLocaleString()}
-                    </td>
-                    <td className="p-4">
-                      <span className={`inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full ${
-                        log.status === 'Completed' ? 'bg-emerald-50 text-emerald-700 border border-emerald-100 dark:bg-emerald-950/20' :
-                        log.status === 'Pending' ? 'bg-amber-50 text-amber-700 border border-amber-100 dark:bg-amber-950/20' :
-                        'bg-rose-50 text-rose-700 border border-rose-100 dark:bg-rose-950/20'
-                      }`}>
-                        {log.status}
-                      </span>
-                    </td>
-                  </tr>
-                ))
+          {accountsError && <div className="px-4 py-2 text-sm text-rose-500 font-semibold">{accountsError}</div>}
+
+          <div className="flex-1 overflow-y-auto divide-y divide-border text-sm">
+            {accountsLoading ? (
+              <div className="flex justify-center py-10"><Loader2 className="size-5 animate-spin text-primary" /></div>
+            ) : accounts.length === 0 ? (
+              <div className="p-6 text-center text-sm text-muted-foreground">No ledger accounts found.</div>
+            ) : accounts.map(account => (
+              <div
+                key={account.uuid}
+                onClick={() => selectAccount(account)}
+                className={`p-4 hover:bg-muted/10 transition-all cursor-pointer ${activeAccount?.uuid === account.uuid ? 'bg-primary/5' : ''}`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-foreground">{account.owner?.full_name ?? account.code ?? 'System Account'}</span>
+                  <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-muted text-muted-foreground">{TYPE_LABEL[account.type]}</span>
+                </div>
+                <span className="text-sm text-muted-foreground font-mono block truncate">{account.uuid}</span>
+              </div>
+            ))}
+          </div>
+
+          {accountsPageInfo && accountsPageInfo.lastPage > 1 && (
+            <div className="p-3 bg-muted/10 flex items-center justify-between text-sm">
+              <button disabled={accountsPage === 1} onClick={() => setAccountsPage(p => p - 1)} className="p-1.5 rounded-lg hover:bg-muted disabled:opacity-40 cursor-pointer"><ChevronLeft className="size-4" /></button>
+              <span className="text-muted-foreground text-xs">Page {accountsPageInfo.currentPage} / {accountsPageInfo.lastPage}</span>
+              <button disabled={accountsPage === accountsPageInfo.lastPage} onClick={() => setAccountsPage(p => p + 1)} className="p-1.5 rounded-lg hover:bg-muted disabled:opacity-40 cursor-pointer"><ChevronRight className="size-4" /></button>
+            </div>
+          )}
+        </div>
+
+        {/* Entries */}
+        <div className="lg:col-span-7 bg-card rounded-2xl shadow-sm overflow-hidden flex flex-col h-130">
+          <div className="p-4 bg-muted/20">
+            <h3 className="font-heading font-semibold text-xs text-muted-foreground uppercase tracking-wider">
+              {activeAccount ? `Entries — ${activeAccount.owner?.full_name ?? activeAccount.code ?? activeAccount.uuid}` : 'Select an account to view its entries'}
+            </h3>
+          </div>
+
+          {!activeAccount ? (
+            <div className="flex-1 flex items-center justify-center text-sm text-muted-foreground">Choose an account on the left.</div>
+          ) : entriesLoading ? (
+            <div className="flex-1 flex items-center justify-center"><Loader2 className="size-6 animate-spin text-primary" /></div>
+          ) : entriesError ? (
+            <div className="p-6 text-sm text-rose-500 font-semibold">{entriesError}</div>
+          ) : (
+            <>
+              <div className="flex-1 overflow-y-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="bg-muted/40 text-xs font-semibold text-muted-foreground uppercase tracking-wider sticky top-0">
+                      <th className="p-3">Description</th>
+                      <th className="p-3 text-right">Amount</th>
+                      <th className="p-3 text-right">Balance After</th>
+                      <th className="p-3">Timestamp</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border text-sm">
+                    {entries.length === 0 ? (
+                      <tr><td colSpan={4} className="p-8 text-center text-sm text-muted-foreground">No entries recorded for this account.</td></tr>
+                    ) : entries.map(entry => (
+                      <tr key={entry.uuid} className="hover:bg-muted/10 transition-all">
+                        <td className="p-3">
+                          <span className="font-semibold text-foreground block">{entry.transaction.description ?? entry.transaction.type}</span>
+                          <span className="text-xs text-muted-foreground">{entry.transaction.type}</span>
+                        </td>
+                        <td className={`p-3 text-right font-mono font-semibold ${entry.amount_kobo >= 0 ? 'text-emerald-500' : 'text-rose-500'}`}>
+                          {entry.amount_kobo >= 0 ? '+' : ''}{formatKobo(entry.amount_kobo)}
+                        </td>
+                        <td className="p-3 text-right font-mono text-muted-foreground">{entry.balance_after_kobo !== null ? formatKobo(entry.balance_after_kobo) : '—'}</td>
+                        <td className="p-3 text-muted-foreground">{entry.created_at ? new Date(entry.created_at).toLocaleString() : '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {entriesPageInfo && entriesPageInfo.lastPage > 1 && (
+                <div className="p-3 bg-muted/10 flex items-center justify-between text-sm">
+                  <button disabled={entriesPage === 1} onClick={() => setEntriesPage(p => p - 1)} className="p-1.5 rounded-lg hover:bg-muted disabled:opacity-40 cursor-pointer"><ChevronLeft className="size-4" /></button>
+                  <span className="text-muted-foreground text-xs">Page {entriesPageInfo.currentPage} / {entriesPageInfo.lastPage}</span>
+                  <button disabled={entriesPage === entriesPageInfo.lastPage} onClick={() => setEntriesPage(p => p + 1)} className="p-1.5 rounded-lg hover:bg-muted disabled:opacity-40 cursor-pointer"><ChevronRight className="size-4" /></button>
+                </div>
               )}
-            </tbody>
-          </table>
+            </>
+          )}
         </div>
       </div>
     </div>

@@ -22,8 +22,7 @@ import {
   Zap, 
   Trophy, 
   GitMerge, 
-  Bell, 
-  MessageSquare, 
+  MessageSquare,
   FileText, 
   Terminal, 
   Lock, 
@@ -163,7 +162,6 @@ export default function Sidebar({
     {
       name: 'Communications',
       items: [
-        { name: 'Notifications Dispatch', tabName: 'Notifications', icon: Bell },
         { name: 'Announcements Banners', tabName: 'Announcements', icon: Zap },
         { 
           name: 'Support Tickets', 

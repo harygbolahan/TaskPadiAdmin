@@ -1,18 +1,12 @@
-import type { 
-  Worker, 
-  Task, 
-  Advertiser, 
-  Campaign, 
-  DepositLog, 
-  Submission, 
-  Withdrawal, 
-  AuditLog, 
-  SystemJob, 
-  ApiLog, 
-  StreakConfig, 
-  ChallengeConfig, 
-  BadgeConfig,
-  LedgerEntry 
+import type {
+  Worker,
+  Task,
+  Submission,
+  Withdrawal,
+  AuditLog,
+  ApiLog,
+  StreakConfig,
+  ChallengeConfig
 } from '../types/admin';
 
 export const initialWorkers: Worker[] = [
@@ -139,23 +133,6 @@ export const initialWorkers: Worker[] = [
   }
 ];
 
-export const initialAdvertisers: Advertiser[] = [
-  { id: 'ADV-401', name: 'Pepsi Nigeria', email: 'ads@pepsi.com.ng', avatar: 'https://images.unsplash.com/photo-1622483767028-3f66f32aef97?auto=format&fit=crop&w=80&q=80', balance: 485000, activeCampaignsCount: 2, totalSpent: 1250000, status: 'Active' },
-  { id: 'ADV-102', name: 'Binance Africa', email: 'marketing@binance.com', avatar: 'https://images.unsplash.com/photo-1621761191319-c6fb62004040?auto=format&fit=crop&w=80&q=80', balance: 920000, activeCampaignsCount: 1, totalSpent: 3450000, status: 'Active' },
-  { id: 'ADV-931', name: 'Palmpay App', email: 'promo@palmpay.com', avatar: 'https://images.unsplash.com/photo-1614741118887-7a4ee193a5fa?auto=format&fit=crop&w=80&q=80', balance: 120000, activeCampaignsCount: 0, totalSpent: 850000, status: 'Suspended' }
-];
-
-export const initialCampaigns: Campaign[] = [
-  { id: 'CMP-749', title: 'Follow Pepsi Africa on Twitter/X', advertiserId: 'ADV-401', advertiserName: 'Pepsi Nigeria', platform: 'Twitter/X', category: 'Follow', reward: 150, slotsTotal: 1000, targetLink: 'https://x.com/Pepsi_Naija', status: 'Pending Verification', submittedAt: '2026-07-19T02:10:00Z' },
-  { id: 'CMP-104', title: 'Join Binance Nigeria Telegram Channel', advertiserId: 'ADV-102', advertiserName: 'Binance Africa', platform: 'Telegram', category: 'Subscribe', reward: 250, slotsTotal: 800, targetLink: 'https://t.me/BinanceNigeria', status: 'Pending Verification', submittedAt: '2026-07-18T18:40:00Z' }
-];
-
-export const initialDepositLogs: DepositLog[] = [
-  { id: 'DEP-892', advertiserId: 'ADV-401', advertiserName: 'Pepsi Nigeria', amount: 250000, paymentMethod: 'Paystack Card Gateway', status: 'Completed', invoiceNumber: 'INV-401092', timestamp: '2026-07-18T14:20:00Z' },
-  { id: 'DEP-710', advertiserId: 'ADV-102', advertiserName: 'Binance Africa', amount: 1500000, paymentMethod: 'Manual Wire Settlement', status: 'Completed', invoiceNumber: 'INV-102049', timestamp: '2026-07-17T09:15:00Z' },
-  { id: 'DEP-904', advertiserId: 'ADV-931', advertiserName: 'Palmpay App', amount: 80000, paymentMethod: 'Flutterwave Web Node', status: 'Failed', invoiceNumber: 'INV-931084', timestamp: '2026-07-16T11:30:00Z' }
-];
-
 export const initialTasks: Task[] = [
   {
     id: 'TSK-90218',
@@ -280,22 +257,10 @@ export const initialWithdrawals: Withdrawal[] = [
   { id: 'WTH-90284', workerId: 'WRK-938210', workerName: 'Sarah Jenkins', bankDetails: { bankName: 'Barclays Bank', accountName: 'Sarah Jenkins', accountNumber: '40928301', bankCode: '20-04-12' }, amount: 85000, fee: 150, netPayout: 84850, status: 'Approved', dateRequested: '2026-07-18T09:30:00Z', dateProcessed: '2026-07-18T10:15:00Z' }
 ];
 
-export const initialLedgerLogs: LedgerEntry[] = [
-  { id: 'TXN-902184', workerId: 'WRK-892401', workerName: 'Mabrook Yusuf', type: 'Earning', amount: 120, timestamp: '2026-07-19T01:46:00Z', status: 'Completed' },
-  { id: 'TXN-309482', workerId: 'WRK-938210', workerName: 'Sarah Jenkins', type: 'Bonus', amount: 5000, timestamp: '2026-07-18T20:10:00Z', status: 'Completed' },
-  { id: 'TXN-102948', workerId: 'WRK-892401', workerName: 'Mabrook Yusuf', type: 'Withdrawal', amount: 15000, timestamp: '2026-07-19T01:00:00Z', status: 'Pending' }
-];
-
 export const initialAuditLogs: AuditLog[] = [
   { id: 'AUD-9021', action: 'Admin Login', details: 'IP: 102.89.44.12 verified with TOTP secure node.', adminName: 'Super Admin', timestamp: '2026-07-19T01:00:00Z', status: 'Success' },
   { id: 'AUD-3029', action: 'Edit Supported Banks', details: 'Added bank routing: Moniepoint (Code: 50515).', adminName: 'Super Admin', timestamp: '2026-07-18T18:00:00Z', status: 'Success' },
   { id: 'AUD-8820', action: 'Create Custom Task', details: 'Created campaign listing "Retweet Binance Africa Launch post".', adminName: 'Super Admin', timestamp: '2026-07-18T16:00:00Z', status: 'Success' }
-];
-
-export const initialSystemJobs: SystemJob[] = [
-  { id: 'JOB-9024', name: 'referral-commission-dispense', queue: 'IncentivesQueue', status: 'Completed', runtimeMs: 124, createdAt: '2026-07-19T02:00:00Z' },
-  { id: 'JOB-1029', name: 'automated-api-task-checker', queue: 'CheckersQueue', status: 'Completed', runtimeMs: 84, createdAt: '2026-07-19T02:10:00Z' },
-  { id: 'JOB-3849', name: 'opay-payout-gateway-dispatcher', queue: 'PayoutsQueue', status: 'Failed', failedReason: 'OPay API Gateway timeout (HTTP 504 Gateway Timeout)', stackTrace: 'Error: OPay API Gateway timeout\n  at PayoutDispatcher.dispatch (/var/task/jobs/payout.js:42:15)\n  at processTicksAndRejections (node:internal/process/task_queues:95:5)', createdAt: '2026-07-19T01:05:00Z' }
 ];
 
 export const initialApiLogs: ApiLog[] = [
@@ -317,11 +282,4 @@ export const initialStreakConfigs: StreakConfig[] = [
 export const initialChallenges: ChallengeConfig[] = [
   { id: 'CHL-101', title: 'Complete 10 Instagram Follow tasks today', targetCount: 10, rewardCash: 250, rewardXp: 100, isActive: true },
   { id: 'CHL-902', title: 'Submit 3 Manual verification reviews', targetCount: 3, rewardCash: 150, rewardXp: 50, isActive: true }
-];
-
-export const initialBadges: BadgeConfig[] = [
-  { id: 'BDG-1', name: 'First Task', description: 'Unlock this by completing your first micro-task successfully.', icon: 'Award', xpValue: 100, unlockRule: 'tasksCompleted >= 1' },
-  { id: 'BDG-2', name: 'Week Streak', description: 'Unlock this by logging in 7 consecutive days in a row.', icon: 'Flame', xpValue: 250, unlockRule: 'currentStreak >= 7' },
-  { id: 'BDG-3', name: 'Verified Earner', description: 'Unlock this by completing Level 2 KYC identity document check.', icon: 'ShieldCheck', xpValue: 500, unlockRule: 'verificationStatus.identity === true' },
-  { id: 'BDG-4', name: 'Centurion', description: 'Unlock this by completing 100 tasks on the platform.', icon: 'Award', xpValue: 1000, unlockRule: 'tasksCompleted >= 100' }
 ];
