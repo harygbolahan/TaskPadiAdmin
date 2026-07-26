@@ -1,9 +1,14 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import {
   Flame,
   Check,
-  Loader2
+  Loader2,
+  Zap,
+  Calendar,
+  Sparkles,
+  CheckCircle2
 } from 'lucide-react';
+
 import type { AuditLog } from '../types/admin';
 import { settingsApi, type SettingEntry } from '@/lib/api/settings';
 import { ApiError } from '@/lib/apiClient';
@@ -12,10 +17,8 @@ interface BonusesProps {
   onAddAuditLog: (log: AuditLog) => void;
 }
 
-export default function Bonuses({
-  onAddAuditLog
-}: BonusesProps) {
-  // Streak form state — backed by the real reward.streak_daily_bonus_xp / reward.streak_max_days settings.
+export default function Bonuses({ onAddAuditLog }: BonusesProps) {
+  // Streak form state — backed by real reward.streak_daily_bonus_xp / reward.streak_max_days settings.
   const [streakSettings, setStreakSettings] = useState<Record<string, SettingEntry>>({});
   const [dailyBonusXp, setDailyBonusXp] = useState('5');
   const [maxStreakDays, setMaxStreakDays] = useState('7');
@@ -71,7 +74,7 @@ export default function Bonuses({
         details: `daily_bonus_xp=${dailyBonusXp}, max_streak_days=${maxStreakDays}`,
         adminName: 'Super Admin',
         timestamp: new Date().toISOString(),
-        status: 'Success'
+        status: 'Success',
       });
     } catch (err) {
       setStreaksError(err instanceof ApiError ? err.message : 'Failed to update streak configuration.');
@@ -80,72 +83,170 @@ export default function Bonuses({
     }
   };
 
+  const calculatedTotalPotentialXp = useMemo(() => {
+    const daily = parseInt(dailyBonusXp || '0', 10);
+    const days = parseInt(maxStreakDays || '0', 10);
+    if (!daily || !days) return 0;
+    // Calculate cumulative streak XP: (1*daily + 2*daily + ... + days*daily)
+    return (days * (days + 1) * daily) / 2;
+  }, [dailyBonusXp, maxStreakDays]);
+
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+    <div className="space-y-6 font-sans max-w-7xl mx-auto pb-12">
+      {/* Top Header */}
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-heading font-semibold tracking-tight">Bonus Configurations & Streaks</h1>
-          <p className="text-sm text-muted-foreground">Calibrate the worker daily streak XP bonus.</p>
+          <div className="flex items-center gap-2">
+            <h1 className="text-2xl sm:text-3xl font-heading font-bold tracking-tight text-foreground">
+              Bonus Configurations & Streaks
+            </h1>
+            <span className="bg-primary/10 text-primary text-xs font-bold px-2.5 py-1 rounded-full border border-primary/20 flex items-center gap-1">
+              <Flame className="size-3 text-amber-500" /> Active Streaks
+            </span>
+          </div>
+          <p className="text-sm text-muted-foreground mt-0.5">
+            Calibrate daily earner login streak bonuses, XP multipliers, and maximum streak day caps.
+          </p>
         </div>
       </div>
 
+      {/* KPI Metric Telemetry Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
+        <div className="bg-card rounded-2xl p-4 sm:p-5 shadow-sm border border-border/40 flex items-center gap-3.5 transition-all hover:shadow-md">
+          <div className="size-11 rounded-2xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+            <Flame className="size-5" />
+          </div>
+          <div className="min-w-0">
+            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">Daily Bonus Step</span>
+            <span className="text-xl sm:text-2xl font-bold font-mono text-amber-600 dark:text-amber-400 leading-tight">
+              +{dailyBonusXp} XP / day
+            </span>
+          </div>
+        </div>
+
+        <div className="bg-card rounded-2xl p-4 sm:p-5 shadow-sm border border-border/40 flex items-center gap-3.5 transition-all hover:shadow-md">
+          <div className="size-11 rounded-2xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+            <Calendar className="size-5" />
+          </div>
+          <div className="min-w-0">
+            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">Max Streak Cap</span>
+            <span className="text-xl sm:text-2xl font-bold font-mono text-blue-600 dark:text-blue-400 leading-tight">
+              {maxStreakDays} Days
+            </span>
+          </div>
+        </div>
+
+        <div className="bg-card rounded-2xl p-4 sm:p-5 shadow-sm border border-border/40 flex items-center gap-3.5 transition-all hover:shadow-md sm:col-span-1">
+          <div className="size-11 rounded-2xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+            <Sparkles className="size-5" />
+          </div>
+          <div className="min-w-0">
+            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">Full Streak Potential</span>
+            <span className="text-xl sm:text-2xl font-bold font-mono text-emerald-600 dark:text-emerald-400 leading-tight">
+              +{calculatedTotalPotentialXp.toLocaleString()} XP
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Main Settings Card */}
       {streaksLoading ? (
-        <div className="bg-card rounded-2xl shadow-sm p-8 flex items-center justify-center text-muted-foreground gap-2">
-          <Loader2 className="size-4 animate-spin" /> Loading streak configuration…
+        <div className="bg-card rounded-2xl border border-border/40 p-12 flex flex-col items-center justify-center gap-3">
+          <Loader2 className="size-8 animate-spin text-primary" />
+          <span className="text-sm font-medium text-muted-foreground">Loading streak configuration settings...</span>
         </div>
       ) : (
-        <form onSubmit={handleSaveStreaks} className="bg-card rounded-2xl p-6 shadow-sm max-w-2xl space-y-6">
-          <div className="flex justify-between items-center">
-            <div>
-              <h2 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
-                <Flame className="size-4 text-amber-500 fill-amber-500" />
-                Daily Streak Bonus Setup
-              </h2>
-              <p className="text-sm text-muted-foreground mt-0.5">Consecutive-approval-day XP bonus. No cash streak bonus exists — the streak engine only grants XP.</p>
+        <form onSubmit={handleSaveStreaks} className="bg-card rounded-2xl p-6 sm:p-8 shadow-sm border border-border/40 space-y-6 w-full">
+          <div className="flex items-center justify-between border-b border-border/30 pb-4">
+            <div className="flex items-center gap-3">
+              <div className="size-10 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center font-bold">
+                <Flame className="size-5" />
+              </div>
+              <div>
+                <h2 className="text-base font-heading font-bold text-foreground">Daily Login Streak Rules</h2>
+                <p className="text-xs text-muted-foreground">
+                  Earners receive escalating XP bonuses for completing daily tasks continuously.
+                </p>
+              </div>
             </div>
-
-            <button
-              type="submit"
-              disabled={streaksSaving}
-              className="bg-primary hover:bg-primary/95 disabled:opacity-60 text-primary-foreground text-sm font-bold px-4 py-2 rounded-xl shadow-sm transition-all flex items-center gap-1 cursor-pointer"
-            >
-              {streaksSaving ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}
-              Save Streak Configuration
-            </button>
+            {streaksSaved && (
+              <span className="bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 text-xs font-bold px-3 py-1 rounded-full flex items-center gap-1 border border-emerald-200">
+                <CheckCircle2 className="size-3.5" /> Saved
+              </span>
+            )}
           </div>
 
-          {streaksSaved && (
-            <div className="text-sm text-emerald-600 font-semibold">Streak configuration saved successfully!</div>
-          )}
-          {streaksError && (
-            <div className="text-sm text-rose-500 font-semibold">{streaksError}</div>
-          )}
-
-          <p className="text-sm text-muted-foreground">
-            Formula: <code className="bg-muted/40 px-1 rounded font-mono">daily bonus XP × min(current streak days, max streak days)</code>, granted once per calendar day on a worker's first approval.
-          </p>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="space-y-1">
-              <label className="text-xs font-bold text-muted-foreground uppercase">Daily Bonus (XP per streak day)</label>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider block">
+                Daily Bonus XP Step (reward.streak_daily_bonus_xp)
+              </label>
               <input
                 type="number"
                 min="0"
                 value={dailyBonusXp}
                 onChange={(e) => setDailyBonusXp(e.target.value)}
-                className="w-full border-none p-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 font-mono"
+                className="w-full px-4 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none font-mono font-bold"
               />
+              <p className="text-[11px] text-muted-foreground">
+                XP added for each consecutive day (e.g. Day 1 = +5, Day 2 = +10, Day 3 = +15).
+              </p>
             </div>
-            <div className="space-y-1">
-              <label className="text-xs font-bold text-muted-foreground uppercase">Max Streak Days (bonus cap)</label>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider block">
+                Maximum Streak Cap Days (reward.streak_max_days)
+              </label>
               <input
                 type="number"
                 min="1"
+                max="365"
                 value={maxStreakDays}
                 onChange={(e) => setMaxStreakDays(e.target.value)}
-                className="w-full border-none p-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 font-mono"
+                className="w-full px-4 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none font-mono font-bold"
               />
+              <p className="text-[11px] text-muted-foreground">
+                Maximum consecutive days before bonus caps out at peak rate.
+              </p>
             </div>
+          </div>
+
+          {/* Interactive Streak Progression Preview */}
+          <div className="bg-muted/20 p-4 sm:p-5 rounded-2xl border border-border/30 space-y-3">
+            <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
+              <Zap className="size-4 text-amber-500" /> Streak Rewards Preview (First {Math.min(7, parseInt(maxStreakDays || '7', 10))} Days)
+            </h4>
+            <div className="grid grid-cols-2 sm:grid-cols-7 gap-2">
+              {Array.from({ length: Math.min(7, Math.max(1, parseInt(maxStreakDays || '7', 10))) }).map((_, idx) => {
+                const dayNum = idx + 1;
+                const dayXp = dayNum * (parseInt(dailyBonusXp || '0', 10) || 0);
+                return (
+                  <div key={dayNum} className="bg-card p-3 rounded-xl border border-border/40 text-center space-y-1">
+                    <span className="text-[10px] font-bold text-muted-foreground uppercase block">Day {dayNum}</span>
+                    <span className="font-bold font-mono text-amber-600 dark:text-amber-400 text-xs sm:text-sm block">
+                      +{dayXp} XP
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {streaksError && (
+            <div className="bg-rose-50 text-rose-600 p-3.5 rounded-xl text-xs font-bold border border-rose-200">
+              {streaksError}
+            </div>
+          )}
+
+          <div className="pt-2 flex justify-end">
+            <button
+              type="submit"
+              disabled={streaksSaving}
+              className="bg-primary hover:bg-primary/90 text-primary-foreground text-xs sm:text-sm font-bold px-6 py-2.5 rounded-xl shadow-xs transition-all cursor-pointer border-none flex items-center gap-2 disabled:opacity-40"
+            >
+              {streaksSaving ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}
+              Save Streak Configuration
+            </button>
           </div>
         </form>
       )}

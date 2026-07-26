@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useMemo } from 'react';
 import {
   Search,
   X,
@@ -23,7 +23,14 @@ import {
   ChevronRight,
   CheckCircle2,
   Mail,
-  KeyRound
+  KeyRound,
+  Users,
+  Copy,
+  Check,
+  RotateCcw,
+  ShieldAlert,
+  ShieldCheck,
+  ArrowUpRight
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import type { AuditLog } from '../types/admin';
@@ -60,27 +67,36 @@ function initials(name: string): string {
 }
 
 function formatDate(iso: string | null): string {
-  return iso ? new Date(iso).toLocaleDateString() : '—';
+  return iso ? new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '—';
 }
 
 function formatDateTime(iso: string | null): string {
-  return iso ? new Date(iso).toLocaleString() : '—';
+  return iso ? new Date(iso).toLocaleString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
 }
 
 function statusBadgeClasses(status: AccountStatus): string {
   switch (status) {
-    case 'ACTIVE': return 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400';
-    case 'SUSPENDED': return 'bg-amber-50 text-amber-700 dark:bg-amber-950/30 dark:text-amber-400';
-    case 'BANNED': return 'bg-rose-50 text-rose-700 dark:bg-rose-950/30 dark:text-rose-400';
-    default: return 'bg-muted text-muted-foreground';
+    case 'ACTIVE':
+      return 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400 border border-emerald-200/50 dark:border-emerald-800/40';
+    case 'SUSPENDED':
+      return 'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400 border border-amber-200/50 dark:border-amber-800/40';
+    case 'BANNED':
+      return 'bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-400 border border-rose-200/50 dark:border-rose-800/40';
+    case 'PENDING_DELETION':
+      return 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border border-slate-200/50 dark:border-slate-700/40';
+    default:
+      return 'bg-muted text-muted-foreground';
   }
 }
 
 function standingBadgeClasses(standing: WorkerStanding): string {
   switch (standing) {
-    case 'GOOD': return 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400';
-    case 'WATCHLISTED': return 'bg-amber-50 text-amber-700 dark:bg-amber-950/30 dark:text-amber-400';
-    case 'RESTRICTED': return 'bg-rose-50 text-rose-700 dark:bg-rose-950/30 dark:text-rose-400';
+    case 'GOOD':
+      return 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400 border border-emerald-200/50 dark:border-emerald-800/40';
+    case 'WATCHLISTED':
+      return 'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400 border border-amber-200/50 dark:border-amber-800/40';
+    case 'RESTRICTED':
+      return 'bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-400 border border-rose-200/50 dark:border-rose-800/40';
   }
 }
 
@@ -96,15 +112,15 @@ const TABS = [
   { key: 'wallet', label: 'Wallet', icon: Wallet },
 ] as const;
 
-type TabKey = typeof TABS[number]['key'];
+type TabKey = (typeof TABS)[number]['key'];
 type AccountAction = 'suspend' | 'reactivate' | 'ban' | 'freeze' | 'unfreeze';
 
-const ACTION_META: Record<AccountAction, { label: string; requireReason: boolean }> = {
-  suspend: { label: 'Suspend Account', requireReason: true },
-  reactivate: { label: 'Reactivate Account', requireReason: false },
-  ban: { label: 'Ban Account', requireReason: true },
-  freeze: { label: 'Freeze Wallet', requireReason: true },
-  unfreeze: { label: 'Unfreeze Wallet', requireReason: false },
+const ACTION_META: Record<AccountAction, { label: string; requireReason: boolean; variant: 'danger' | 'warning' | 'emerald' | 'primary' }> = {
+  suspend: { label: 'Suspend Account', requireReason: true, variant: 'warning' },
+  reactivate: { label: 'Reactivate Account', requireReason: false, variant: 'emerald' },
+  ban: { label: 'Ban Account', requireReason: true, variant: 'danger' },
+  freeze: { label: 'Freeze Wallet', requireReason: true, variant: 'warning' },
+  unfreeze: { label: 'Unfreeze Wallet', requireReason: false, variant: 'emerald' },
 };
 
 export default function WorkerManagement({ onAddAuditLog }: WorkerManagementProps) {
@@ -138,8 +154,9 @@ export default function WorkerManagement({ onAddAuditLog }: WorkerManagementProp
   const [tabCache, setTabCache] = useState<Partial<Record<TabKey, unknown>>>({});
   const [tabLoading, setTabLoading] = useState(false);
   const [tabError, setTabError] = useState('');
+  const [copiedUuid, setCopiedUuid] = useState(false);
 
-  // Account-level action prompt (suspend/reactivate/ban/freeze/unfreeze)
+  // Account-level action prompt
   const [actionPrompt, setActionPrompt] = useState<AccountAction | null>(null);
   const [actionReason, setActionReason] = useState('');
   const [actionBusy, setActionBusy] = useState(false);
@@ -165,12 +182,16 @@ export default function WorkerManagement({ onAddAuditLog }: WorkerManagementProp
 
   // Debounce search
   useEffect(() => {
-    const t = setTimeout(() => { setDebouncedSearch(searchTerm); setPage(1); }, 400);
+    const t = setTimeout(() => {
+      setDebouncedSearch(searchTerm);
+      setPage(1);
+    }, 350);
     return () => clearTimeout(t);
   }, [searchTerm]);
 
   const [refreshKey, setRefreshKey] = useState(0);
 
+  // Fetch workers list
   useEffect(() => {
     let cancelled = false;
     async function load() {
@@ -199,7 +220,9 @@ export default function WorkerManagement({ onAddAuditLog }: WorkerManagementProp
       }
     }
     void load();
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, [debouncedSearch, standingFilter, statusFilter, levelFilter, page, refreshKey]);
 
   // Fetch worker overview when drawer opens
@@ -224,7 +247,9 @@ export default function WorkerManagement({ onAddAuditLog }: WorkerManagementProp
       }
     }
     void load();
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, [activeWorkerUuid]);
 
   // Lazy fetch per tab
@@ -237,16 +262,32 @@ export default function WorkerManagement({ onAddAuditLog }: WorkerManagementProp
       try {
         let data: unknown;
         switch (activeTab) {
-          case 'assignments': data = (await workerApi.assignments(activeWorkerUuid!)).data; break;
-          case 'submissions': data = (await workerApi.submissions(activeWorkerUuid!)).data; break;
-          case 'withdrawals': data = (await workerApi.withdrawals(activeWorkerUuid!)).data; break;
-          case 'risk-events': data = (await workerApi.riskEvents(activeWorkerUuid!)).data; break;
-          case 'devices': data = await workerApi.devices(activeWorkerUuid!); break;
-          case 'bank': data = await workerApi.bankAccounts(activeWorkerUuid!); break;
-          case 'social': data = await workerApi.socialAccounts(activeWorkerUuid!); break;
-          case 'wallet': data = await workerApi.wallet(activeWorkerUuid!); break;
+          case 'assignments':
+            data = (await workerApi.assignments(activeWorkerUuid!)).data;
+            break;
+          case 'submissions':
+            data = (await workerApi.submissions(activeWorkerUuid!)).data;
+            break;
+          case 'withdrawals':
+            data = (await workerApi.withdrawals(activeWorkerUuid!)).data;
+            break;
+          case 'risk-events':
+            data = (await workerApi.riskEvents(activeWorkerUuid!)).data;
+            break;
+          case 'devices':
+            data = await workerApi.devices(activeWorkerUuid!);
+            break;
+          case 'bank':
+            data = await workerApi.bankAccounts(activeWorkerUuid!);
+            break;
+          case 'social':
+            data = await workerApi.socialAccounts(activeWorkerUuid!);
+            break;
+          case 'wallet':
+            data = await workerApi.wallet(activeWorkerUuid!);
+            break;
         }
-        if (!cancelled) setTabCache(prev => ({ ...prev, [activeTab]: data }));
+        if (!cancelled) setTabCache((prev) => ({ ...prev, [activeTab]: data }));
       } catch (err) {
         if (!cancelled) setTabError(errorMessage(err));
       } finally {
@@ -254,7 +295,9 @@ export default function WorkerManagement({ onAddAuditLog }: WorkerManagementProp
       }
     }
     void load();
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, [activeWorkerUuid, activeTab, tabCache]);
 
   function closeDrawer() {
@@ -266,23 +309,54 @@ export default function WorkerManagement({ onAddAuditLog }: WorkerManagementProp
   }
 
   function syncListFromDetail(detail: WorkerDetail) {
-    setWorkers(prev => prev.map(w => w.uuid === detail.uuid
-      ? { ...w, account_status: detail.account_status, standing: detail.standing, risk_score: detail.risk_score, level: detail.level }
-      : w));
+    setWorkers((prev) =>
+      prev.map((w) =>
+        w.uuid === detail.uuid
+          ? {
+              ...w,
+              account_status: detail.account_status,
+              standing: detail.standing,
+              risk_score: detail.risk_score,
+              level: detail.level,
+            }
+          : w
+      )
+    );
   }
 
   const handleSelectAll = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setSelectedWorkers(e.target.checked ? workers.map(w => w.uuid) : []);
+    setSelectedWorkers(e.target.checked ? workers.map((w) => w.uuid) : []);
   };
 
   const handleSelectWorker = (uuid: string, checked: boolean) => {
-    setSelectedWorkers(prev => checked ? [...prev, uuid] : prev.filter(id => id !== uuid));
+    setSelectedWorkers((prev) => (checked ? [...prev, uuid] : prev.filter((id) => id !== uuid)));
   };
+
+  const isAnyFilterActive = useMemo(() => {
+    return searchTerm !== '' || standingFilter !== 'All' || statusFilter !== 'All' || levelFilter !== 'All';
+  }, [searchTerm, standingFilter, statusFilter, levelFilter]);
+
+  function clearAllFilters() {
+    setSearchTerm('');
+    setStandingFilter('All');
+    setStatusFilter('All');
+    setLevelFilter('All');
+    setPage(1);
+  }
+
+  // Summary Metrics computed from loaded workers or page info
+  const metrics = useMemo(() => {
+    const total = pageInfo?.total ?? workers.length;
+    const active = workers.filter((w) => w.account_status === 'ACTIVE').length;
+    const flagged = workers.filter((w) => w.standing === 'WATCHLISTED' || w.standing === 'RESTRICTED').length;
+    const avgRisk = workers.length > 0 ? Math.round(workers.reduce((acc, w) => acc + w.risk_score, 0) / workers.length) : 0;
+    return { total, active, flagged, avgRisk };
+  }, [workers, pageInfo]);
 
   async function executeBulk(action: 'Suspend' | 'Reactivate' | 'Resend Password Reset') {
     if (selectedWorkers.length === 0) return;
     if (action === 'Suspend' && !bulkReason.trim()) {
-      setBulkMessage('A reason is required for bulk suspend.');
+      setBulkMessage('A reason is required for bulk suspension.');
       return;
     }
     setBulkBusy(true);
@@ -304,14 +378,14 @@ export default function WorkerManagement({ onAddAuditLog }: WorkerManagementProp
       details: `${action} attempted on ${selectedWorkers.length} workers: ${succeeded} succeeded, ${failed} failed.`,
       adminName: 'Super Admin',
       timestamp: new Date().toISOString(),
-      status: failed === 0 ? 'Success' : 'Warning'
+      status: failed === 0 ? 'Success' : 'Warning',
     });
     setBulkMessage(`${action}: ${succeeded} succeeded${failed ? `, ${failed} failed` : ''}.`);
     setSelectedWorkers([]);
     setBulkPrompt(null);
     setBulkReason('');
     setBulkBusy(false);
-    setRefreshKey(k => k + 1);
+    setRefreshKey((k) => k + 1);
     setTimeout(() => setBulkMessage(''), 4000);
   }
 
@@ -346,12 +420,12 @@ export default function WorkerManagement({ onAddAuditLog }: WorkerManagementProp
         }
         case 'freeze': {
           const res = await workerApi.freezeWallet(activeWorkerUuid, actionReason.trim());
-          setActiveWorker(prev => prev && prev.wallet ? { ...prev, wallet: { ...prev.wallet, status: res.status } } : prev);
+          setActiveWorker((prev) => (prev && prev.wallet ? { ...prev, wallet: { ...prev.wallet, status: res.status } } : prev));
           break;
         }
         case 'unfreeze': {
           const res = await workerApi.unfreezeWallet(activeWorkerUuid, actionReason.trim() || undefined);
-          setActiveWorker(prev => prev && prev.wallet ? { ...prev, wallet: { ...prev.wallet, status: res.status } } : prev);
+          setActiveWorker((prev) => (prev && prev.wallet ? { ...prev, wallet: { ...prev.wallet, status: res.status } } : prev));
           break;
         }
       }
@@ -361,7 +435,7 @@ export default function WorkerManagement({ onAddAuditLog }: WorkerManagementProp
         details: `${meta.label} on worker ${activeWorkerUuid}${actionReason.trim() ? `. Reason: ${actionReason.trim()}` : ''}`,
         adminName: 'Super Admin',
         timestamp: new Date().toISOString(),
-        status: 'Success'
+        status: 'Success',
       });
       setActionPrompt(null);
       setActionReason('');
@@ -399,7 +473,7 @@ export default function WorkerManagement({ onAddAuditLog }: WorkerManagementProp
         details: `Risk score delta ${delta > 0 ? '+' : ''}${delta} on worker ${activeWorkerUuid}. Reason: ${riskReason.trim()}`,
         adminName: 'Super Admin',
         timestamp: new Date().toISOString(),
-        status: 'Success'
+        status: 'Success',
       });
       setShowAdjustRisk(false);
       setRiskDelta('');
@@ -418,12 +492,12 @@ export default function WorkerManagement({ onAddAuditLog }: WorkerManagementProp
     try {
       if (kind === 'verification') await workerApi.resendVerification(activeWorkerUuid);
       else await workerApi.resendPasswordReset(activeWorkerUuid);
-      setResendMessage(kind === 'verification' ? 'Verification prompt resent.' : 'Password reset link resent.');
+      setResendMessage(kind === 'verification' ? 'Verification prompt resent successfully.' : 'Password reset link sent.');
     } catch (err) {
       setResendMessage(errorMessage(err));
     } finally {
       setResendBusy(null);
-      setTimeout(() => setResendMessage(''), 3000);
+      setTimeout(() => setResendMessage(''), 3500);
     }
   }
 
@@ -432,9 +506,9 @@ export default function WorkerManagement({ onAddAuditLog }: WorkerManagementProp
     setSocialBusyUuid(accountUuid);
     try {
       await workerApi.verifySocialAccount(activeWorkerUuid, accountUuid);
-      setTabCache(prev => {
+      setTabCache((prev) => {
         const list = (prev.social as WorkerSocialAccount[] | undefined) ?? [];
-        return { ...prev, social: list.map(a => a.uuid === accountUuid ? { ...a, status: 'VERIFIED' } : a) };
+        return { ...prev, social: list.map((a) => (a.uuid === accountUuid ? { ...a, status: 'VERIFIED' } : a)) };
       });
     } catch (err) {
       setTabError(errorMessage(err));
@@ -448,9 +522,9 @@ export default function WorkerManagement({ onAddAuditLog }: WorkerManagementProp
     setBankOverrideBusy(true);
     try {
       await workerApi.overrideBankMismatch(activeWorkerUuid, accountUuid, bankOverrideReason.trim());
-      setTabCache(prev => {
+      setTabCache((prev) => {
         const list = (prev.bank as WorkerBankAccount[] | undefined) ?? [];
-        return { ...prev, bank: list.map(a => a.uuid === accountUuid ? { ...a, status: 'VERIFIED' } : a) };
+        return { ...prev, bank: list.map((a) => (a.uuid === accountUuid ? { ...a, status: 'VERIFIED' } : a)) };
       });
       setBankOverridePrompt(null);
       setBankOverrideReason('');
@@ -461,51 +535,131 @@ export default function WorkerManagement({ onAddAuditLog }: WorkerManagementProp
     }
   }
 
+  const copyToClipboard = (text: string) => {
+    navigator.clipboard.writeText(text);
+    setCopiedUuid(true);
+    setTimeout(() => setCopiedUuid(false), 2000);
+  };
+
   return (
-    <div className="space-y-6 relative font-sans">
-      {/* Header */}
-      <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+    <div className="space-y-6 relative font-sans max-w-7xl mx-auto pb-12">
+      {/* Top Header Section */}
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-heading font-semibold tracking-tight">Worker Directory</h1>
-          <p className="text-sm text-muted-foreground">Manage active earners, standing, risk, and account status.</p>
+          <div className="flex items-center gap-2">
+            <h1 className="text-2xl sm:text-3xl font-heading font-bold tracking-tight text-foreground">Worker Directory</h1>
+            <span className="bg-primary/10 text-primary text-xs font-bold px-2.5 py-1 rounded-full border border-primary/20">
+              {metrics.total} Registered
+            </span>
+          </div>
+          <p className="text-sm text-muted-foreground mt-0.5">
+            Monitor earner activities, risk scores, wallet statuses, and account standing in real time.
+          </p>
         </div>
-        <div className="flex bg-muted p-0.5 rounded-xl text-sm font-semibold gap-1 shrink-0">
+
+        {/* View Mode Switcher */}
+        <div className="flex bg-muted/60 p-1 rounded-xl text-xs sm:text-sm font-semibold gap-1 shrink-0 self-stretch sm:self-auto justify-center">
           <button
             onClick={() => setViewMode('cards')}
-            className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all cursor-pointer ${viewMode === 'cards' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
+            className={`flex-1 sm:flex-none px-3.5 py-2 rounded-lg flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+              viewMode === 'cards' ? 'bg-card text-foreground shadow-sm font-bold' : 'text-muted-foreground hover:text-foreground'
+            }`}
           >
-            <LayoutGrid className="size-3.5" />
+            <LayoutGrid className="size-4" />
             Cards
           </button>
           <button
             onClick={() => setViewMode('table')}
-            className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all cursor-pointer ${viewMode === 'table' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
+            className={`flex-1 sm:flex-none px-3.5 py-2 rounded-lg flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+              viewMode === 'table' ? 'bg-card text-foreground shadow-sm font-bold' : 'text-muted-foreground hover:text-foreground'
+            }`}
           >
-            <List className="size-3.5" />
+            <List className="size-4" />
             Table
           </button>
         </div>
       </div>
 
-      {/* Filters */}
-      <div className="bg-card rounded-2xl p-6 shadow-md space-y-4 border-none">
+      {/* Summary KPI Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div className="bg-card rounded-2xl p-4 sm:p-5 shadow-sm border border-border/40 flex items-center gap-3.5 transition-all hover:shadow-md">
+          <div className="size-11 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+            <Users className="size-5" />
+          </div>
+          <div className="min-w-0">
+            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">Total Directory</span>
+            <span className="text-xl sm:text-2xl font-bold font-mono text-foreground leading-tight">{metrics.total}</span>
+          </div>
+        </div>
+
+        <div className="bg-card rounded-2xl p-4 sm:p-5 shadow-sm border border-border/40 flex items-center gap-3.5 transition-all hover:shadow-md">
+          <div className="size-11 rounded-2xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+            <ShieldCheck className="size-5" />
+          </div>
+          <div className="min-w-0">
+            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">Active Earners</span>
+            <span className="text-xl sm:text-2xl font-bold font-mono text-emerald-600 dark:text-emerald-400 leading-tight">
+              {metrics.active}
+            </span>
+          </div>
+        </div>
+
+        <div className="bg-card rounded-2xl p-4 sm:p-5 shadow-sm border border-border/40 flex items-center gap-3.5 transition-all hover:shadow-md">
+          <div className="size-11 rounded-2xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+            <ShieldAlert className="size-5" />
+          </div>
+          <div className="min-w-0">
+            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">Flagged / Restricted</span>
+            <span className="text-xl sm:text-2xl font-bold font-mono text-amber-600 dark:text-amber-400 leading-tight">
+              {metrics.flagged}
+            </span>
+          </div>
+        </div>
+
+        <div className="bg-card rounded-2xl p-4 sm:p-5 shadow-sm border border-border/40 flex items-center gap-3.5 transition-all hover:shadow-md">
+          <div className="size-11 rounded-2xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+            <Gauge className="size-5" />
+          </div>
+          <div className="min-w-0">
+            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">Avg Risk Score</span>
+            <span className="text-xl sm:text-2xl font-bold font-mono text-foreground leading-tight">{metrics.avgRisk}</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Filter and Search Bar */}
+      <div className="bg-card rounded-2xl p-4 sm:p-5 shadow-sm border border-border/40 space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center gap-3">
+          {/* Search Box */}
           <div className="relative flex-1">
-            <Search className="absolute left-3.5 top-2.5 size-4 text-muted-foreground" />
+            <Search className="absolute left-3.5 top-3 size-4 text-muted-foreground" />
             <input
               type="text"
-              placeholder="Search by name, username, email, or phone..."
+              placeholder="Search worker by name, username, email, or phone..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-10 pr-4 py-2 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 placeholder-muted-foreground/60 transition-all border-none"
+              className="w-full pl-10 pr-9 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 placeholder-muted-foreground/60 transition-all border-none"
             />
+            {searchTerm && (
+              <button
+                onClick={() => setSearchTerm('')}
+                className="absolute right-3 top-2.5 text-muted-foreground hover:text-foreground p-0.5 rounded-md transition-colors"
+                title="Clear search"
+              >
+                <X className="size-4" />
+              </button>
+            )}
           </div>
 
-          <div className="grid grid-cols-2 md:flex md:items-center gap-3">
+          {/* Filter Dropdowns */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <select
               value={statusFilter}
-              onChange={(e) => { setStatusFilter(e.target.value as AccountStatus | 'All'); setPage(1); }}
-              className="text-sm bg-muted/40 rounded-xl px-3 py-2.5 font-semibold focus:outline-none text-foreground border-none cursor-pointer"
+              onChange={(e) => {
+                setStatusFilter(e.target.value as AccountStatus | 'All');
+                setPage(1);
+              }}
+              className="text-sm bg-muted/40 rounded-xl px-3.5 py-2.5 font-medium focus:outline-none text-foreground border-none cursor-pointer hover:bg-muted/60 transition-colors"
             >
               <option value="All">All Statuses</option>
               <option value="ACTIVE">Active</option>
@@ -516,79 +670,118 @@ export default function WorkerManagement({ onAddAuditLog }: WorkerManagementProp
 
             <select
               value={standingFilter}
-              onChange={(e) => { setStandingFilter(e.target.value as WorkerStanding | 'All'); setPage(1); }}
-              className="text-sm bg-muted/40 rounded-xl px-3 py-2.5 font-semibold focus:outline-none text-foreground border-none cursor-pointer"
+              onChange={(e) => {
+                setStandingFilter(e.target.value as WorkerStanding | 'All');
+                setPage(1);
+              }}
+              className="text-sm bg-muted/40 rounded-xl px-3.5 py-2.5 font-medium focus:outline-none text-foreground border-none cursor-pointer hover:bg-muted/60 transition-colors"
             >
               <option value="All">All Standings</option>
-              <option value="GOOD">Good</option>
+              <option value="GOOD font-bold">Good</option>
               <option value="WATCHLISTED">Watchlisted</option>
               <option value="RESTRICTED">Restricted</option>
             </select>
 
             <select
               value={levelFilter}
-              onChange={(e) => { setLevelFilter(e.target.value); setPage(1); }}
-              className="text-sm bg-muted/40 rounded-xl px-3 py-2.5 font-semibold focus:outline-none text-foreground border-none cursor-pointer"
+              onChange={(e) => {
+                setLevelFilter(e.target.value);
+                setPage(1);
+              }}
+              className="text-sm bg-muted/40 rounded-xl px-3.5 py-2.5 font-medium focus:outline-none text-foreground border-none cursor-pointer hover:bg-muted/60 transition-colors"
             >
               <option value="All">All Levels</option>
-              {[1, 2, 3, 4, 5].map(l => <option key={l} value={l}>Level {l}</option>)}
+              {[1, 2, 3, 4, 5].map((l) => (
+                <option key={l} value={l}>
+                  Level {l}
+                </option>
+              ))}
             </select>
           </div>
+
+          {/* Reset Filters Pill */}
+          {isAnyFilterActive && (
+            <button
+              onClick={clearAllFilters}
+              className="text-xs font-semibold text-primary hover:text-primary/80 bg-primary/10 hover:bg-primary/20 px-3.5 py-2.5 rounded-xl transition-all flex items-center justify-center gap-1.5 shrink-0 border-none cursor-pointer"
+            >
+              <RotateCcw className="size-3.5" />
+              Reset Filters
+            </button>
+          )}
         </div>
 
+        {/* Bulk Selection Actions Banner */}
         {selectedWorkers.length > 0 && (
-          <div className="bg-secondary/40 text-secondary-foreground rounded-2xl px-5 py-3.5 flex flex-col gap-3 animate-fade-in border-none shadow-sm">
-            <div className="flex items-center justify-between">
-              <span className="text-sm font-semibold">
-                {selectedWorkers.length} worker{selectedWorkers.length > 1 ? 's' : ''} selected
+          <motion.div
+            initial={{ opacity: 0, y: -8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            className="bg-primary/10 border border-primary/20 rounded-2xl px-4 py-3 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3"
+          >
+            <div className="flex items-center gap-2">
+              <span className="size-2 rounded-full bg-primary animate-pulse" />
+              <span className="text-sm font-semibold text-foreground">
+                <strong className="text-primary">{selectedWorkers.length}</strong> worker{selectedWorkers.length > 1 ? 's' : ''} selected
               </span>
-              <div className="flex gap-2">
-                <button
-                  onClick={() => setBulkPrompt('Suspend')}
-                  className="bg-card rounded-xl px-3 py-1.5 text-sm text-rose-500 hover:bg-rose-500 hover:text-white dark:hover:bg-rose-950/40 transition-all font-semibold flex items-center gap-1 border-none shadow-sm cursor-pointer"
-                >
-                  <UserX className="size-3.5" />
-                  Suspend
-                </button>
-                <button
-                  onClick={() => void executeBulk('Reactivate')}
-                  disabled={bulkBusy}
-                  className="bg-card rounded-xl px-3 py-1.5 text-sm text-emerald-500 hover:bg-emerald-500 hover:text-white dark:hover:bg-emerald-950/40 transition-all font-semibold flex items-center gap-1 border-none shadow-sm cursor-pointer disabled:opacity-40"
-                >
-                  <UserCheck className="size-3.5" />
-                  Reactivate
-                </button>
-                <button
-                  onClick={() => void executeBulk('Resend Password Reset')}
-                  disabled={bulkBusy}
-                  className="bg-card rounded-xl px-3 py-1.5 text-sm text-foreground hover:bg-muted transition-all font-semibold flex items-center gap-1 border-none shadow-sm cursor-pointer disabled:opacity-40"
-                >
-                  <KeyRound className="size-3.5" />
-                  Resend Password Reset
-                </button>
-              </div>
             </div>
 
+            <div className="flex flex-wrap gap-2 w-full sm:w-auto">
+              <button
+                onClick={() => setBulkPrompt('Suspend')}
+                className="bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 text-xs font-bold px-3 py-1.5 rounded-xl transition-all flex items-center gap-1 border-none cursor-pointer"
+              >
+                <UserX className="size-3.5" />
+                Suspend
+              </button>
+              <button
+                onClick={() => void executeBulk('Reactivate')}
+                disabled={bulkBusy}
+                className="bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-xs font-bold px-3 py-1.5 rounded-xl transition-all flex items-center gap-1 border-none cursor-pointer disabled:opacity-40"
+              >
+                <UserCheck className="size-3.5" />
+                Reactivate
+              </button>
+              <button
+                onClick={() => void executeBulk('Resend Password Reset')}
+                disabled={bulkBusy}
+                className="bg-card hover:bg-muted text-foreground text-xs font-bold px-3 py-1.5 rounded-xl transition-all flex items-center gap-1 border border-border/60 cursor-pointer disabled:opacity-40"
+              >
+                <KeyRound className="size-3.5" />
+                Resend Password Reset
+              </button>
+              <button
+                onClick={() => setSelectedWorkers([])}
+                className="text-xs text-muted-foreground hover:text-foreground px-2 py-1.5 transition-colors cursor-pointer"
+              >
+                Deselect All
+              </button>
+            </div>
+
+            {/* Bulk Suspend Reason Form */}
             {bulkPrompt === 'Suspend' && (
-              <div className="bg-card rounded-xl p-3 flex flex-col sm:flex-row gap-2 border-none shadow-sm">
+              <div className="w-full bg-card rounded-xl p-3 flex flex-col sm:flex-row gap-2 border border-border/60 mt-2">
                 <input
                   type="text"
                   placeholder="Reason for bulk suspension (required)..."
                   value={bulkReason}
                   onChange={(e) => setBulkReason(e.target.value)}
-                  className="flex-1 px-3 py-2 rounded-lg text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"
+                  className="flex-1 px-3 py-1.5 rounded-lg text-xs bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"
                 />
-                <div className="flex gap-2">
+                <div className="flex gap-2 justify-end">
                   <button
-                    onClick={() => { setBulkPrompt(null); setBulkReason(''); }}
-                    className="bg-muted hover:bg-muted/80 text-foreground text-sm font-semibold px-3 py-2 rounded-lg border-none cursor-pointer"
+                    onClick={() => {
+                      setBulkPrompt(null);
+                      setBulkReason('');
+                    }}
+                    className="bg-muted hover:bg-muted/80 text-foreground text-xs font-medium px-3 py-1.5 rounded-lg border-none cursor-pointer"
                   >
                     Cancel
                   </button>
                   <button
                     onClick={() => void executeBulk('Suspend')}
                     disabled={bulkBusy}
-                    className="bg-rose-600 hover:bg-rose-700 disabled:opacity-40 text-white text-sm font-bold px-3 py-2 rounded-lg border-none cursor-pointer flex items-center gap-1.5"
+                    className="bg-rose-600 hover:bg-rose-700 disabled:opacity-40 text-white text-xs font-bold px-3 py-1.5 rounded-lg border-none cursor-pointer flex items-center gap-1.5"
                   >
                     {bulkBusy && <Loader2 className="size-3.5 animate-spin" />}
                     Confirm Suspend
@@ -596,184 +789,254 @@ export default function WorkerManagement({ onAddAuditLog }: WorkerManagementProp
                 </div>
               </div>
             )}
-          </div>
+          </motion.div>
         )}
 
         {bulkMessage && (
-          <div className="bg-emerald-50/80 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-400 rounded-xl p-3 text-sm font-semibold">
+          <div className="bg-emerald-50/80 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-400 rounded-xl p-3 text-xs font-semibold">
             {bulkMessage}
           </div>
         )}
       </div>
 
-      {error && <div className="text-sm text-rose-500 font-semibold">{error}</div>}
+      {error && (
+        <div className="bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 p-4 rounded-2xl text-sm font-semibold border border-rose-200 dark:border-rose-800/40">
+          {error}
+        </div>
+      )}
 
-      {/* Directory contents */}
+      {/* Directory Contents */}
       {loading ? (
-        <div className="flex justify-center py-16"><Loader2 className="size-6 animate-spin text-primary" /></div>
+        <div className="flex flex-col items-center justify-center py-20 gap-3">
+          <Loader2 className="size-8 animate-spin text-primary" />
+          <span className="text-sm font-medium text-muted-foreground">Loading worker directory...</span>
+        </div>
       ) : viewMode === 'cards' ? (
+        /* Cards View */
         <AnimatePresence mode="popLayout">
-          <motion.div layout className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+          <motion.div layout className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6">
             {workers.length === 0 ? (
-              <div className="col-span-full py-16 text-center text-sm text-muted-foreground bg-card rounded-2xl shadow-md border-none">
-                No matching earners found. Adjust your search keywords or filters.
+              <div className="col-span-full py-20 text-center bg-card rounded-2xl border border-border/40 shadow-sm space-y-3">
+                <Users className="size-10 text-muted-foreground/40 mx-auto" />
+                <div className="text-base font-semibold text-foreground">No matching earners found</div>
+                <p className="text-xs text-muted-foreground max-w-sm mx-auto">
+                  Try refining your search terms or clearing status and level filters.
+                </p>
+                {isAnyFilterActive && (
+                  <button
+                    onClick={clearAllFilters}
+                    className="inline-flex items-center gap-1.5 text-xs font-bold text-primary bg-primary/10 hover:bg-primary/20 px-3.5 py-2 rounded-xl transition-all cursor-pointer border-none"
+                  >
+                    <RotateCcw className="size-3.5" /> Clear Filters
+                  </button>
+                )}
               </div>
             ) : (
-              workers.map(worker => (
-                <motion.div
-                  layout
-                  initial={{ opacity: 0, scale: 0.95, y: 15 }}
-                  animate={{ opacity: 1, scale: 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.95, y: -15 }}
-                  whileHover={{ y: -4, scale: 1.01 }}
-                  transition={{ duration: 0.25 }}
-                  key={worker.uuid}
-                  className="bg-card rounded-2xl shadow-md hover:shadow-xl transition-all duration-300 overflow-hidden flex flex-col justify-between cursor-pointer border-none"
-                  onClick={() => setActiveWorkerUuid(worker.uuid)}
-                >
-                  <div className="p-5 space-y-4">
-                    <div className="flex items-start justify-between">
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className="relative shrink-0">
-                          <div className="size-11 rounded-full bg-primary/10 text-primary font-bold flex items-center justify-center">
-                            {initials(worker.full_name)}
+              workers.map((worker) => {
+                const isSelected = selectedWorkers.includes(worker.uuid);
+                return (
+                  <motion.div
+                    layout
+                    initial={{ opacity: 0, scale: 0.96, y: 10 }}
+                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                    exit={{ opacity: 0, scale: 0.96, y: -10 }}
+                    whileHover={{ y: -3 }}
+                    transition={{ duration: 0.2 }}
+                    key={worker.uuid}
+                    className={`bg-card rounded-2xl shadow-sm hover:shadow-md transition-all duration-200 border flex flex-col justify-between cursor-pointer overflow-hidden ${
+                      isSelected ? 'border-primary ring-1 ring-primary/30' : 'border-border/40'
+                    }`}
+                    onClick={() => setActiveWorkerUuid(worker.uuid)}
+                  >
+                    <div className="p-5 space-y-4">
+                      {/* Top Row: Avatar & Name */}
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="relative shrink-0">
+                            <div className="size-11 rounded-2xl bg-gradient-to-br from-primary/20 to-primary/5 text-primary font-bold text-base flex items-center justify-center border border-primary/20">
+                              {initials(worker.full_name)}
+                            </div>
+                            <span
+                              className={`absolute -bottom-0.5 -right-0.5 size-3.5 rounded-full border-2 border-card ${
+                                worker.account_status === 'ACTIVE' ? 'bg-emerald-500' : 'bg-rose-500'
+                              }`}
+                              title={`Status: ${worker.account_status}`}
+                            />
                           </div>
-                          <span className={`absolute bottom-0 right-0 size-3 rounded-full border-2 border-card ${worker.account_status === 'ACTIVE' ? 'bg-emerald-500' : 'bg-rose-500'}`} />
+
+                          <div className="min-w-0">
+                            <h3 className="font-heading font-bold text-sm sm:text-base text-foreground leading-snug hover:text-primary transition-colors truncate">
+                              {worker.full_name}
+                            </h3>
+                            <span className="text-xs text-muted-foreground block font-mono truncate">
+                              {worker.username ? `@${worker.username}` : worker.email}
+                            </span>
+                          </div>
                         </div>
-                        <div className="min-w-0">
-                          <h3 className="font-heading font-bold text-base text-foreground leading-tight hover:text-primary transition-colors truncate">{worker.full_name}</h3>
-                          <span className="text-sm text-muted-foreground block font-mono mt-0.5 truncate">{worker.username ?? worker.email}</span>
-                        </div>
-                      </div>
-                    </div>
 
-                    <div className="flex justify-between items-center text-sm text-muted-foreground bg-muted/20 px-3 py-1.5 rounded-xl">
-                      <span>Location</span>
-                      <span className="font-semibold text-foreground">{worker.state ?? worker.country_code ?? '—'}</span>
-                    </div>
-
-                    <div className="flex justify-between items-center text-sm">
-                      <span className="bg-primary/10 text-primary border-none rounded px-1.5 py-0.5 font-bold uppercase tracking-wider">
-                        Level {worker.level}
-                      </span>
-                      <span className="font-mono text-muted-foreground font-bold">{worker.tasks_completed_count} tasks</span>
-                    </div>
-
-                    <div className="flex gap-1.5 pt-1">
-                      <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${standingBadgeClasses(worker.standing)}`}>
-                        {worker.standing}
-                      </span>
-                      <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-muted text-muted-foreground">
-                        Risk {worker.risk_score}
-                      </span>
-                      <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-muted text-muted-foreground">
-                        {Math.round(worker.approval_rate)}% approved
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="mt-auto">
-                    <div className="px-5 py-3 flex gap-2 justify-between bg-muted/30 rounded-b-2xl" onClick={(e) => e.stopPropagation()}>
-                      <div className="flex items-center">
-                        <input
-                          type="checkbox"
-                          checked={selectedWorkers.includes(worker.uuid)}
-                          onChange={(e) => handleSelectWorker(worker.uuid, e.target.checked)}
-                          className="rounded border-none bg-muted focus:ring-primary size-4"
-                        />
-                        <span className="text-sm ml-1.5 text-muted-foreground font-semibold">Select</span>
-                      </div>
-                      <div className="flex gap-1.5 items-center">
-                        <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${statusBadgeClasses(worker.account_status)}`}>
-                          {worker.account_status}
+                        <span className="bg-primary/10 text-primary text-xs font-extrabold px-2 py-0.5 rounded-md uppercase tracking-wider shrink-0">
+                          Lvl {worker.level}
                         </span>
-                        <button
-                          onClick={() => setActiveWorkerUuid(worker.uuid)}
-                          className="bg-card text-foreground hover:bg-muted font-bold rounded-lg text-sm px-2.5 py-1.5 shadow-sm transition-all border-none cursor-pointer"
-                        >
-                          Manage
-                        </button>
+                      </div>
+
+                      {/* Performance Indicators */}
+                      <div className="grid grid-cols-2 gap-2 bg-muted/20 p-2.5 rounded-xl text-xs">
+                        <div>
+                          <span className="text-muted-foreground block text-[10px] uppercase font-semibold">Tasks Completed</span>
+                          <span className="font-bold font-mono text-foreground text-sm">{worker.tasks_completed_count}</span>
+                        </div>
+                        <div>
+                          <span className="text-muted-foreground block text-[10px] uppercase font-semibold">Approval Rate</span>
+                          <span className="font-bold font-mono text-emerald-600 dark:text-emerald-400 text-sm">
+                            {Math.round(worker.approval_rate)}%
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Badges */}
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${standingBadgeClasses(worker.standing)}`}>
+                          {worker.standing}
+                        </span>
+                        <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-muted/60 text-muted-foreground border border-border/30">
+                          Risk {worker.risk_score}
+                        </span>
+                        {worker.state && (
+                          <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-muted/40 text-muted-foreground truncate max-w-28">
+                            📍 {worker.state}
+                          </span>
+                        )}
                       </div>
                     </div>
-                  </div>
-                </motion.div>
-              ))
+
+                    {/* Card Footer */}
+                    <div className="mt-auto border-t border-border/30">
+                      <div
+                        className="px-4 py-3 flex items-center justify-between bg-muted/20 text-xs"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <label className="flex items-center gap-2 cursor-pointer select-none text-muted-foreground hover:text-foreground">
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            onChange={(e) => handleSelectWorker(worker.uuid, e.target.checked)}
+                            className="rounded border-border text-primary focus:ring-primary size-4 cursor-pointer"
+                          />
+                          <span className="font-medium">Select</span>
+                        </label>
+
+                        <div className="flex items-center gap-2">
+                          <span className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${statusBadgeClasses(worker.account_status)}`}>
+                            {worker.account_status}
+                          </span>
+                          <button
+                            onClick={() => setActiveWorkerUuid(worker.uuid)}
+                            className="bg-card hover:bg-muted text-foreground font-bold rounded-lg text-xs px-2.5 py-1.5 border border-border/50 shadow-xs transition-all cursor-pointer flex items-center gap-1"
+                          >
+                            Manage
+                            <ArrowUpRight className="size-3" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </motion.div>
+                );
+              })
             )}
           </motion.div>
         </AnimatePresence>
       ) : (
-        <div className="bg-card rounded-2xl shadow-md overflow-hidden border-none">
+        /* Table View */
+        <div className="bg-card rounded-2xl shadow-sm border border-border/40 overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
+            <table className="w-full text-left border-collapse min-w-[700px]">
               <thead>
-                <tr className="bg-muted/40 border-none text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                <tr className="bg-muted/40 border-b border-border/40 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
                   <th className="p-4 w-10">
                     <input
                       type="checkbox"
                       checked={selectedWorkers.length === workers.length && workers.length > 0}
                       onChange={handleSelectAll}
-                      className="rounded border-none bg-muted focus:ring-primary size-4"
+                      className="rounded border-border text-primary focus:ring-primary size-4 cursor-pointer"
                     />
                   </th>
-                  <th className="p-4">Worker</th>
+                  <th className="p-4">Earner</th>
                   <th className="p-4">Location</th>
                   <th className="p-4 text-center">Level</th>
-                  <th className="p-4 text-center">Risk / Approval</th>
+                  <th className="p-4 text-center">Tasks / Approval</th>
+                  <th className="p-4 text-center">Risk Score</th>
                   <th className="p-4">Standing</th>
                   <th className="p-4 text-center">Status</th>
+                  <th className="p-4 text-right">Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-muted/10">
+              <tbody className="divide-y divide-border/20 text-xs sm:text-sm">
                 {workers.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="p-8 text-center text-sm text-muted-foreground border-none">
+                    <td colSpan={9} className="p-12 text-center text-muted-foreground">
                       No matching earners found. Adjust your search keywords or filters.
                     </td>
                   </tr>
                 ) : (
-                  workers.map(worker => (
-                    <tr
-                      key={worker.uuid}
-                      className="hover:bg-muted/30 group transition-all cursor-pointer border-none"
-                      onClick={() => setActiveWorkerUuid(worker.uuid)}
-                    >
-                      <td className="p-4" onClick={(e) => e.stopPropagation()}>
-                        <input
-                          type="checkbox"
-                          checked={selectedWorkers.includes(worker.uuid)}
-                          onChange={(e) => handleSelectWorker(worker.uuid, e.target.checked)}
-                          className="rounded border-none bg-muted focus:ring-primary size-4"
-                        />
-                      </td>
-                      <td className="p-4">
-                        <div className="flex items-center gap-3">
-                          <div className="size-8 rounded-full bg-primary/10 text-primary text-xs font-bold flex items-center justify-center">
-                            {initials(worker.full_name)}
+                  workers.map((worker) => {
+                    const isSelected = selectedWorkers.includes(worker.uuid);
+                    return (
+                      <tr
+                        key={worker.uuid}
+                        className={`hover:bg-muted/30 transition-all cursor-pointer ${isSelected ? 'bg-primary/5' : ''}`}
+                        onClick={() => setActiveWorkerUuid(worker.uuid)}
+                      >
+                        <td className="p-4" onClick={(e) => e.stopPropagation()}>
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            onChange={(e) => handleSelectWorker(worker.uuid, e.target.checked)}
+                            className="rounded border-border text-primary focus:ring-primary size-4 cursor-pointer"
+                          />
+                        </td>
+                        <td className="p-4">
+                          <div className="flex items-center gap-3">
+                            <div className="size-9 rounded-xl bg-primary/10 text-primary text-xs font-bold flex items-center justify-center shrink-0">
+                              {initials(worker.full_name)}
+                            </div>
+                            <div className="min-w-0">
+                              <span className="font-bold text-foreground block truncate">{worker.full_name}</span>
+                              <span className="text-xs text-muted-foreground font-mono block truncate">
+                                {worker.username ? `@${worker.username}` : worker.email}
+                              </span>
+                            </div>
                           </div>
-                          <div>
-                            <span className="font-semibold text-sm text-foreground block">{worker.full_name}</span>
-                            <span className="text-sm text-muted-foreground block font-mono">{worker.username ?? worker.email}</span>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="p-4 text-sm text-muted-foreground">{worker.state ?? worker.country_code ?? '—'}</td>
-                      <td className="p-4 text-center">
-                        <span className="bg-primary/10 text-primary border-none rounded text-sm px-1.5 font-bold">Lvl {worker.level}</span>
-                      </td>
-                      <td className="p-4 text-center text-sm text-muted-foreground font-mono">
-                        {worker.risk_score} / {Math.round(worker.approval_rate)}%
-                      </td>
-                      <td className="p-4">
-                        <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${standingBadgeClasses(worker.standing)}`}>{worker.standing}</span>
-                      </td>
-                      <td className="p-4 text-center">
-                        <span className={`inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full ${statusBadgeClasses(worker.account_status)}`}>
-                          <span className={`size-1.5 rounded-full ${worker.account_status === 'ACTIVE' ? 'bg-emerald-500' : 'bg-rose-500'}`} />
-                          {worker.account_status}
-                        </span>
-                      </td>
-                    </tr>
-                  ))
+                        </td>
+                        <td className="p-4 text-muted-foreground">{worker.state ?? worker.country_code ?? '—'}</td>
+                        <td className="p-4 text-center font-bold">
+                          <span className="bg-primary/10 text-primary rounded px-2 py-0.5 text-xs">Lvl {worker.level}</span>
+                        </td>
+                        <td className="p-4 text-center font-mono">
+                          <span className="font-bold text-foreground">{worker.tasks_completed_count}</span>
+                          <span className="text-muted-foreground text-xs ml-1">({Math.round(worker.approval_rate)}%)</span>
+                        </td>
+                        <td className="p-4 text-center font-mono font-bold text-foreground">{worker.risk_score}</td>
+                        <td className="p-4">
+                          <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${standingBadgeClasses(worker.standing)}`}>
+                            {worker.standing}
+                          </span>
+                        </td>
+                        <td className="p-4 text-center">
+                          <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${statusBadgeClasses(worker.account_status)}`}>
+                            {worker.account_status}
+                          </span>
+                        </td>
+                        <td className="p-4 text-right" onClick={(e) => e.stopPropagation()}>
+                          <button
+                            onClick={() => setActiveWorkerUuid(worker.uuid)}
+                            className="bg-card hover:bg-muted text-foreground font-bold rounded-lg text-xs px-2.5 py-1.5 border border-border/50 shadow-xs cursor-pointer inline-flex items-center gap-1"
+                          >
+                            Manage
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>
@@ -781,24 +1044,25 @@ export default function WorkerManagement({ onAddAuditLog }: WorkerManagementProp
         </div>
       )}
 
-      {/* Pagination */}
+      {/* Pagination Footer */}
       {pageInfo && pageInfo.lastPage > 1 && (
-        <div className="bg-card rounded-2xl shadow-md px-5 py-4 flex items-center justify-between text-sm border-none">
-          <span className="text-muted-foreground">
-            Page <strong className="text-foreground">{pageInfo.currentPage}</strong> of <strong className="text-foreground">{pageInfo.lastPage}</strong> — <strong className="text-foreground">{pageInfo.total}</strong> earners
+        <div className="bg-card rounded-2xl p-4 shadow-sm border border-border/40 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs sm:text-sm">
+          <span className="text-muted-foreground text-center sm:text-left">
+            Showing Page <strong className="text-foreground">{pageInfo.currentPage}</strong> of <strong className="text-foreground">{pageInfo.lastPage}</strong> —{' '}
+            <strong className="text-foreground">{pageInfo.total}</strong> total earners
           </span>
-          <div className="flex gap-1.5">
+          <div className="flex gap-2">
             <button
               disabled={page === 1}
-              onClick={() => setPage(p => p - 1)}
-              className="bg-muted hover:bg-muted/80 text-foreground rounded-xl px-4 py-2 disabled:opacity-40 disabled:hover:bg-muted font-semibold transition-all border-none cursor-pointer flex items-center gap-1"
+              onClick={() => setPage((p) => p - 1)}
+              className="bg-muted hover:bg-muted/80 text-foreground rounded-xl px-3.5 py-2 disabled:opacity-40 disabled:hover:bg-muted font-bold transition-all border-none cursor-pointer flex items-center gap-1"
             >
               <ChevronLeft className="size-4" /> Previous
             </button>
             <button
               disabled={page === pageInfo.lastPage}
-              onClick={() => setPage(p => p + 1)}
-              className="bg-muted hover:bg-muted/80 text-foreground rounded-xl px-4 py-2 disabled:opacity-40 disabled:hover:bg-muted font-semibold transition-all border-none cursor-pointer flex items-center gap-1"
+              onClick={() => setPage((p) => p + 1)}
+              className="bg-muted hover:bg-muted/80 text-foreground rounded-xl px-3.5 py-2 disabled:opacity-40 disabled:hover:bg-muted font-bold transition-all border-none cursor-pointer flex items-center gap-1"
             >
               Next <ChevronRight className="size-4" />
             </button>
@@ -806,408 +1070,820 @@ export default function WorkerManagement({ onAddAuditLog }: WorkerManagementProp
         </div>
       )}
 
-      {/* Slide-out details drawer */}
-      {activeWorkerUuid && (
-        <div className="fixed inset-0 z-50 overflow-hidden" role="dialog" aria-modal="true">
-          <div className="absolute inset-0 overflow-hidden">
-            <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-xs transition-opacity" onClick={closeDrawer} />
+      {/* Slide-out Details Drawer */}
+      <AnimatePresence>
+        {activeWorkerUuid && (
+          <div className="fixed inset-0 z-50 overflow-hidden" role="dialog" aria-modal="true">
+            {/* Backdrop */}
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2 }}
+              className="absolute inset-0 bg-slate-950/60 backdrop-blur-xs"
+              onClick={closeDrawer}
+            />
 
-            <div className="pointer-events-none fixed inset-y-0 right-0 flex max-w-full pl-10">
-              <div className="pointer-events-auto w-full max-w-2xl transform transition-all duration-300 ease-in-out bg-card shadow-2xl flex flex-col justify-between rounded-l-3xl border-none">
-
+            <div className="pointer-events-none fixed inset-y-0 right-0 flex max-w-full pl-0 sm:pl-6">
+              <motion.div
+                initial={{ x: '100%' }}
+                animate={{ x: 0 }}
+                exit={{ x: '100%' }}
+                transition={{ type: 'spring', damping: 25, stiffness: 220 }}
+                className="pointer-events-auto w-screen max-w-full sm:max-w-3xl md:max-w-4xl lg:max-w-[850px] xl:max-w-[950px] bg-card shadow-2xl flex flex-col justify-between sm:rounded-l-3xl border-l border-border/40 overflow-hidden"
+              >
                 {/* Drawer Header */}
-                <div className="px-6 py-5 bg-muted/20 flex items-center justify-between border-none">
+                <div className="px-5 sm:px-6 py-4 bg-muted/30 flex items-center justify-between border-b border-border/30">
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="size-10 rounded-full bg-primary/10 text-primary font-bold flex items-center justify-center shrink-0">
+                    <div className="size-11 rounded-2xl bg-primary/10 text-primary font-bold text-base flex items-center justify-center shrink-0 border border-primary/20">
                       {activeWorker ? initials(activeWorker.first_name + ' ' + activeWorker.last_name) : '…'}
                     </div>
                     <div className="min-w-0">
-                      <h2 className="text-lg font-heading font-semibold text-foreground truncate">
-                        {activeWorker ? `${activeWorker.first_name} ${activeWorker.last_name}` : 'Loading…'}
+                      <h2 className="text-base sm:text-lg font-heading font-bold text-foreground truncate">
+                        {activeWorker ? `${activeWorker.first_name} ${activeWorker.last_name}` : 'Loading Earner…'}
                       </h2>
-                      <span className="text-sm text-muted-foreground font-mono truncate block">{activeWorkerUuid}</span>
+                      <div className="flex items-center gap-1.5 text-xs text-muted-foreground font-mono">
+                        <span className="truncate">{activeWorkerUuid}</span>
+                        <button
+                          onClick={() => copyToClipboard(activeWorkerUuid)}
+                          className="hover:text-foreground p-0.5 rounded cursor-pointer transition-colors"
+                          title="Copy UUID"
+                        >
+                          {copiedUuid ? <Check className="size-3.5 text-emerald-500" /> : <Copy className="size-3.5" />}
+                        </button>
+                      </div>
                     </div>
                   </div>
-                  <button onClick={closeDrawer} className="p-1.5 text-muted-foreground hover:text-foreground rounded-lg hover:bg-muted transition-all border-none shrink-0">
+
+                  <button
+                    onClick={closeDrawer}
+                    className="p-2 text-muted-foreground hover:text-foreground rounded-xl hover:bg-muted transition-all border-none shrink-0 cursor-pointer"
+                  >
                     <X className="size-5" />
                   </button>
                 </div>
 
-                {/* Tab bar */}
-                <div className="px-4 pt-3 bg-muted/10 border-none">
-                  <div className="flex gap-1 overflow-x-auto pb-2">
-                    {TABS.map(tab => (
-                      <button
-                        key={tab.key}
-                        onClick={() => setActiveTab(tab.key)}
-                        className={`px-3 py-1.5 rounded-lg text-sm font-semibold whitespace-nowrap flex items-center gap-1.5 transition-all cursor-pointer border-none ${activeTab === tab.key ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
-                      >
-                        <tab.icon className="size-3.5" />
-                        {tab.label}
-                      </button>
-                    ))}
+                {/* Drawer Navigation Tabs */}
+                <div className="px-4 sm:px-6 py-3 bg-muted/10 border-b border-border/30">
+                  <div className="flex flex-wrap gap-1.5">
+                    {TABS.map((tab) => {
+                      const Icon = tab.icon;
+                      const isActive = activeTab === tab.key;
+                      let count: number | string | undefined;
+                      if (activeWorker) {
+                        switch (tab.key) {
+                          case 'assignments': count = activeWorker.counts?.assignments; break;
+                          case 'submissions': count = activeWorker.counts?.submissions; break;
+                          case 'withdrawals': count = activeWorker.counts?.withdrawal_requests; break;
+                          case 'risk-events': count = activeWorker.recent_risk_events?.length; break;
+                          case 'devices': count = activeWorker.counts?.devices; break;
+                          case 'bank': count = activeWorker.counts?.bank_accounts; break;
+                          case 'social': count = activeWorker.counts?.social_accounts; break;
+                        }
+                      }
+                      return (
+                        <button
+                          key={tab.key}
+                          onClick={() => setActiveTab(tab.key)}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap flex items-center gap-1.5 transition-all cursor-pointer border ${
+                            isActive
+                              ? 'bg-card text-primary border-primary/30 shadow-xs'
+                              : 'text-muted-foreground hover:text-foreground border-transparent hover:bg-muted/40'
+                          }`}
+                        >
+                          <Icon className={`size-3.5 ${isActive ? 'text-primary' : ''}`} />
+                          {tab.label}
+                          {count !== undefined && (
+                            <span className={`text-[10px] px-1.5 py-0.5 rounded-md font-mono ${isActive ? 'bg-primary/15 text-primary' : 'bg-muted text-muted-foreground'}`}>
+                              {count}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
 
-                {/* Drawer Contents */}
-                <div className="flex-1 overflow-y-auto px-6 py-6 space-y-6">
+                {/* Drawer Content Scroll Container */}
+                <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-6 space-y-6">
                   {drawerLoading ? (
-                    <div className="flex justify-center py-16"><Loader2 className="size-6 animate-spin text-primary" /></div>
+                    <div className="flex flex-col items-center justify-center py-20 gap-3">
+                      <Loader2 className="size-8 animate-spin text-primary" />
+                      <span className="text-sm text-muted-foreground font-medium">Fetching earner profiles...</span>
+                    </div>
                   ) : drawerError ? (
-                    <div className="text-sm text-rose-500 font-semibold">{drawerError}</div>
+                    <div className="bg-rose-50 text-rose-600 p-4 rounded-2xl text-sm font-semibold">{drawerError}</div>
                   ) : !activeWorker ? null : activeTab === 'overview' ? (
-                    <>
+                    /* OVERVIEW TAB */
+                    <div className="space-y-5">
+                      {/* Top Status Cards */}
                       <div className="grid grid-cols-2 gap-3">
-                        <div className="rounded-2xl p-3 bg-muted/20 space-y-1.5 border-none">
-                          <span className="text-xs font-semibold text-muted-foreground uppercase">Account Status</span>
-                          <span className={`inline-flex items-center gap-1.5 text-sm font-bold px-2 py-0.5 rounded-full ${statusBadgeClasses(activeWorker.account_status)}`}>
+                        <div className="rounded-2xl p-3.5 bg-muted/20 space-y-1 border border-border/30">
+                          <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider block">
+                            Account Status
+                          </span>
+                          <span className={`inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-0.5 rounded-full ${statusBadgeClasses(activeWorker.account_status)}`}>
                             {activeWorker.account_status}
                           </span>
                         </div>
-                        <div className="rounded-2xl p-3 bg-muted/20 space-y-1.5 border-none">
-                          <span className="text-xs font-semibold text-muted-foreground uppercase">Standing</span>
-                          <span className={`inline-flex items-center gap-1.5 text-sm font-bold px-2 py-0.5 rounded-full ${standingBadgeClasses(activeWorker.standing)}`}>
+                        <div className="rounded-2xl p-3.5 bg-muted/20 space-y-1 border border-border/30">
+                          <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider block">
+                            Standing Status
+                          </span>
+                          <span className={`inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-0.5 rounded-full ${standingBadgeClasses(activeWorker.standing)}`}>
                             {activeWorker.standing}
                           </span>
                         </div>
                       </div>
 
-                      <div className="rounded-2xl p-4 bg-muted/10 space-y-3 border-none">
-                        <h3 className="font-heading font-semibold text-xs text-muted-foreground uppercase tracking-wider">Profile</h3>
-                        <div className="grid grid-cols-2 gap-3 text-sm">
-                          <div><span className="text-muted-foreground block">Email</span><span className="font-semibold flex items-center gap-1">{activeWorker.email} {activeWorker.email_verified_at && <CheckCircle2 className="size-3.5 text-emerald-500" />}</span></div>
-                          <div><span className="text-muted-foreground block">Phone</span><span className="font-semibold flex items-center gap-1">{activeWorker.phone ?? '—'} {activeWorker.phone_verified_at && <CheckCircle2 className="size-3.5 text-emerald-500" />}</span></div>
-                          <div><span className="text-muted-foreground block">Level / XP</span><span className="font-semibold font-mono">Lvl {activeWorker.level} — {activeWorker.xp_total.toLocaleString()} XP</span></div>
-                          <div><span className="text-muted-foreground block">Risk Score</span><span className="font-semibold font-mono">{activeWorker.risk_score}</span></div>
-                          <div><span className="text-muted-foreground block">Approval Rate</span><span className="font-semibold font-mono">{Math.round(activeWorker.approval_rate)}%</span></div>
-                          <div><span className="text-muted-foreground block">Tasks Completed</span><span className="font-semibold font-mono">{activeWorker.tasks_completed_count}</span></div>
-                          <div><span className="text-muted-foreground block">Current Streak</span><span className="font-semibold font-mono">🔥 {activeWorker.current_streak_days} days</span></div>
-                          <div><span className="text-muted-foreground block">Location</span><span className="font-semibold">{activeWorker.state ?? '—'} {activeWorker.country_code ?? ''}</span></div>
-                          <div><span className="text-muted-foreground block">Referral Code</span><span className="font-semibold font-mono">{activeWorker.referral_code ?? '—'}</span></div>
-                          <div><span className="text-muted-foreground block">Onboarded</span><span className="font-semibold">{formatDate(activeWorker.onboarded_at)}</span></div>
+                      {/* Profile Information Grid */}
+                      <div className="rounded-2xl p-4 sm:p-5 bg-card border border-border/40 shadow-xs space-y-4">
+                        <h3 className="font-heading font-bold text-xs text-muted-foreground uppercase tracking-wider">
+                          Earner Profile Details
+                        </h3>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs sm:text-sm">
+                          <div className="bg-muted/20 p-2.5 rounded-xl">
+                            <span className="text-muted-foreground text-xs block">Email Address</span>
+                            <span className="font-semibold text-foreground flex items-center gap-1 truncate mt-0.5">
+                              {activeWorker.email}{' '}
+                              {activeWorker.email_verified_at && <CheckCircle2 className="size-3.5 text-emerald-500 shrink-0" />}
+                            </span>
+                          </div>
+
+                          <div className="bg-muted/20 p-2.5 rounded-xl">
+                            <span className="text-muted-foreground text-xs block">Phone Number</span>
+                            <span className="font-semibold text-foreground flex items-center gap-1 truncate mt-0.5">
+                              {activeWorker.phone ?? '—'}{' '}
+                              {activeWorker.phone_verified_at && <CheckCircle2 className="size-3.5 text-emerald-500 shrink-0" />}
+                            </span>
+                          </div>
+
+                          <div className="bg-muted/20 p-2.5 rounded-xl">
+                            <span className="text-muted-foreground text-xs block">Level & XP</span>
+                            <span className="font-bold font-mono text-primary mt-0.5 block">
+                              Level {activeWorker.level} ({activeWorker.xp_total.toLocaleString()} XP)
+                            </span>
+                          </div>
+
+                          <div className="bg-muted/20 p-2.5 rounded-xl">
+                            <span className="text-muted-foreground text-xs block">Risk Score</span>
+                            <span className="font-bold font-mono text-foreground mt-0.5 block">{activeWorker.risk_score}</span>
+                          </div>
+
+                          <div className="bg-muted/20 p-2.5 rounded-xl">
+                            <span className="text-muted-foreground text-xs block">Approval Rate</span>
+                            <span className="font-bold font-mono text-emerald-600 dark:text-emerald-400 mt-0.5 block">
+                              {Math.round(activeWorker.approval_rate)}%
+                            </span>
+                          </div>
+
+                          <div className="bg-muted/20 p-2.5 rounded-xl">
+                            <span className="text-muted-foreground text-xs block">Tasks Completed</span>
+                            <span className="font-bold font-mono text-foreground mt-0.5 block">
+                              {activeWorker.tasks_completed_count}
+                            </span>
+                          </div>
+
+                          <div className="bg-muted/20 p-2.5 rounded-xl">
+                            <span className="text-muted-foreground text-xs block">Current Streak</span>
+                            <span className="font-bold font-mono text-amber-600 dark:text-amber-400 mt-0.5 block">
+                              🔥 {activeWorker.current_streak_days} days
+                            </span>
+                          </div>
+
+                          <div className="bg-muted/20 p-2.5 rounded-xl">
+                            <span className="text-muted-foreground text-xs block">Location</span>
+                            <span className="font-semibold text-foreground mt-0.5 block">
+                              {activeWorker.state ?? '—'} {activeWorker.country_code ?? ''}
+                            </span>
+                          </div>
+
+                          <div className="bg-muted/20 p-2.5 rounded-xl">
+                            <span className="text-muted-foreground text-xs block">Referral Code</span>
+                            <span className="font-mono font-semibold text-foreground mt-0.5 block">
+                              {activeWorker.referral_code ?? '—'}
+                            </span>
+                          </div>
+
+                          <div className="bg-muted/20 p-2.5 rounded-xl">
+                            <span className="text-muted-foreground text-xs block">Onboarded On</span>
+                            <span className="font-semibold text-foreground mt-0.5 block">{formatDate(activeWorker.onboarded_at)}</span>
+                          </div>
                         </div>
-                        <div className="flex gap-2 pt-2">
+
+                        {/* Quick Resend Actions */}
+                        <div className="flex flex-col sm:flex-row gap-2 pt-2 border-t border-border/30">
                           <button
                             onClick={() => void handleResend('verification')}
                             disabled={resendBusy !== null}
-                            className="flex-1 bg-card hover:bg-muted text-foreground text-sm font-semibold py-2 rounded-xl border-none cursor-pointer flex items-center justify-center gap-1.5 shadow-sm disabled:opacity-40"
+                            className="flex-1 bg-muted/60 hover:bg-muted text-foreground text-xs font-bold py-2 rounded-xl border border-border/40 cursor-pointer flex items-center justify-center gap-1.5 transition-all disabled:opacity-40"
                           >
                             {resendBusy === 'verification' ? <Loader2 className="size-3.5 animate-spin" /> : <Mail className="size-3.5" />}
-                            Resend Verification
+                            Resend Verification Email
                           </button>
                           <button
                             onClick={() => void handleResend('password')}
                             disabled={resendBusy !== null}
-                            className="flex-1 bg-card hover:bg-muted text-foreground text-sm font-semibold py-2 rounded-xl border-none cursor-pointer flex items-center justify-center gap-1.5 shadow-sm disabled:opacity-40"
+                            className="flex-1 bg-muted/60 hover:bg-muted text-foreground text-xs font-bold py-2 rounded-xl border border-border/40 cursor-pointer flex items-center justify-center gap-1.5 transition-all disabled:opacity-40"
                           >
                             {resendBusy === 'password' ? <Loader2 className="size-3.5 animate-spin" /> : <KeyRound className="size-3.5" />}
-                            Resend Password Reset
+                            Resend Password Reset Link
                           </button>
                         </div>
-                        {resendMessage && <div className="text-sm font-semibold text-emerald-600">{resendMessage}</div>}
+                        {resendMessage && (
+                          <div className="text-xs font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/30 p-2.5 rounded-xl text-center">
+                            {resendMessage}
+                          </div>
+                        )}
                       </div>
 
+                      {/* Wallet Quick Overview */}
                       {activeWorker.wallet && (
-                        <div className="rounded-2xl p-4 bg-muted/10 space-y-2 border-none">
-                          <h3 className="font-heading font-semibold text-xs text-muted-foreground uppercase tracking-wider">Wallet</h3>
-                          <div className="grid grid-cols-3 gap-2 text-sm">
-                            <div><span className="text-muted-foreground block text-xs">Available</span><span className="font-bold font-mono">{activeWorker.wallet.available.formatted}</span></div>
-                            <div><span className="text-muted-foreground block text-xs">Pending</span><span className="font-bold font-mono text-amber-500">{activeWorker.wallet.pending.formatted}</span></div>
-                            <div><span className="text-muted-foreground block text-xs">Bonus</span><span className="font-bold font-mono">{activeWorker.wallet.bonus.formatted}</span></div>
+                        <div className="rounded-2xl p-4 sm:p-5 bg-card border border-border/40 shadow-xs space-y-3">
+                          <div className="flex items-center justify-between">
+                            <h3 className="font-heading font-bold text-xs text-muted-foreground uppercase tracking-wider">
+                              Wallet Summary
+                            </h3>
+                            <span
+                              className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
+                                activeWorker.wallet.status === 'ACTIVE'
+                                  ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400'
+                                  : 'bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-400'
+                              }`}
+                            >
+                              {activeWorker.wallet.status}
+                            </span>
                           </div>
-                          <span className={`inline-flex text-xs font-bold px-2 py-0.5 rounded-full ${activeWorker.wallet.status === 'ACTIVE' ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400' : 'bg-rose-50 text-rose-700 dark:bg-rose-950/30 dark:text-rose-400'}`}>
-                            {activeWorker.wallet.status}
-                          </span>
+                          <div className="grid grid-cols-3 gap-2 bg-muted/20 p-3 rounded-xl text-xs sm:text-sm">
+                            <div>
+                              <span className="text-muted-foreground block text-[10px] uppercase font-semibold">Available</span>
+                              <span className="font-bold font-mono text-emerald-600 dark:text-emerald-400">
+                                {activeWorker.wallet.available.formatted}
+                              </span>
+                            </div>
+                            <div>
+                              <span className="text-muted-foreground block text-[10px] uppercase font-semibold">Pending</span>
+                              <span className="font-bold font-mono text-amber-600 dark:text-amber-400">
+                                {activeWorker.wallet.pending.formatted}
+                              </span>
+                            </div>
+                            <div>
+                              <span className="text-muted-foreground block text-[10px] uppercase font-semibold">Bonus</span>
+                              <span className="font-bold font-mono text-primary">{activeWorker.wallet.bonus.formatted}</span>
+                            </div>
+                          </div>
                         </div>
                       )}
 
+                      {/* Risk Events History */}
                       {activeWorker.recent_risk_events.length > 0 && (
-                        <div className="rounded-2xl p-4 bg-muted/10 space-y-2 border-none">
-                          <h3 className="font-heading font-semibold text-xs text-muted-foreground uppercase tracking-wider">Recent Risk Events</h3>
-                          <div className="space-y-1.5">
+                        <div className="rounded-2xl p-4 sm:p-5 bg-card border border-border/40 shadow-xs space-y-3">
+                          <h3 className="font-heading font-bold text-xs text-muted-foreground uppercase tracking-wider">
+                            Recent Risk Events
+                          </h3>
+                          <div className="space-y-2">
                             {activeWorker.recent_risk_events.map((ev, idx) => (
-                              <div key={idx} className="flex justify-between text-sm bg-card rounded-lg px-3 py-1.5">
-                                <span className="font-semibold">{ev.rule_code} <span className="text-muted-foreground font-normal">({ev.severity})</span></span>
-                                <span className={`font-mono ${ev.score_delta > 0 ? 'text-rose-500' : 'text-emerald-500'}`}>{ev.score_delta > 0 ? '+' : ''}{ev.score_delta}</span>
+                              <div
+                                key={idx}
+                                className="flex items-center justify-between text-xs sm:text-sm bg-muted/20 rounded-xl p-2.5"
+                              >
+                                <div>
+                                  <span className="font-bold text-foreground block">{ev.rule_code}</span>
+                                  <span className="text-[10px] text-muted-foreground uppercase font-semibold">{ev.severity}</span>
+                                </div>
+                                <span
+                                  className={`font-mono font-bold px-2 py-0.5 rounded-lg ${
+                                    ev.score_delta > 0
+                                      ? 'bg-rose-50 text-rose-600 dark:bg-rose-950/40 dark:text-rose-400'
+                                      : 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-400'
+                                  }`}
+                                >
+                                  {ev.score_delta > 0 ? '+' : ''}
+                                  {ev.score_delta}
+                                </span>
                               </div>
                             ))}
                           </div>
                         </div>
                       )}
 
+                      {/* Adjust Risk Score Section */}
                       {showAdjustRisk && (
-                        <div className="rounded-2xl p-4 bg-muted/10 space-y-3 border-none">
-                          <h3 className="font-heading font-semibold text-xs text-muted-foreground uppercase tracking-wider">Adjust Risk Score</h3>
-                          <div className="grid grid-cols-2 gap-2">
-                            <input
-                              type="number"
-                              placeholder="Score delta (e.g. -5 or 10)"
-                              value={riskDelta}
-                              onChange={(e) => setRiskDelta(e.target.value)}
-                              className="px-3 py-2 rounded-xl text-sm bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"
-                            />
-                            <select
-                              value={riskStanding}
-                              onChange={(e) => setRiskStanding(e.target.value as WorkerStanding | '')}
-                              className="px-3 py-2 rounded-xl text-sm bg-card text-foreground focus:outline-none border-none cursor-pointer"
-                            >
-                              <option value="">Standing unchanged</option>
-                              <option value="GOOD">Good</option>
-                              <option value="WATCHLISTED">Watchlisted</option>
-                              <option value="RESTRICTED">Restricted</option>
-                            </select>
+                        <motion.div
+                          initial={{ opacity: 0, height: 0 }}
+                          animate={{ opacity: 1, height: 'auto' }}
+                          exit={{ opacity: 0, height: 0 }}
+                          className="rounded-2xl p-4 sm:p-5 bg-card border border-primary/30 shadow-sm space-y-3"
+                        >
+                          <h3 className="font-heading font-bold text-xs text-primary uppercase tracking-wider flex items-center gap-1.5">
+                            <Gauge className="size-4" /> Adjust Worker Risk Telemetry
+                          </h3>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            <div>
+                              <label className="text-[10px] font-semibold text-muted-foreground uppercase block mb-1">
+                                Score Delta (+ or -)
+                              </label>
+                              <input
+                                type="number"
+                                placeholder="e.g. -5 or 10"
+                                value={riskDelta}
+                                onChange={(e) => setRiskDelta(e.target.value)}
+                                className="w-full px-3 py-2 rounded-xl text-xs sm:text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-[10px] font-semibold text-muted-foreground uppercase block mb-1">
+                                Update Standing
+                              </label>
+                              <select
+                                value={riskStanding}
+                                onChange={(e) => setRiskStanding(e.target.value as WorkerStanding | '')}
+                                className="w-full px-3 py-2 rounded-xl text-xs sm:text-sm bg-muted/40 text-foreground focus:outline-none border-none cursor-pointer"
+                              >
+                                <option value="">Keep current standing</option>
+                                <option value="GOOD">Good</option>
+                                <option value="WATCHLISTED">Watchlisted</option>
+                                <option value="RESTRICTED">Restricted</option>
+                              </select>
+                            </div>
                           </div>
-                          <input
-                            type="text"
-                            placeholder="Reason (required)..."
-                            value={riskReason}
-                            onChange={(e) => setRiskReason(e.target.value)}
-                            className="w-full px-3 py-2 rounded-xl text-sm bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"
-                          />
-                          {riskError && <div className="text-sm text-rose-500 font-semibold">{riskError}</div>}
-                          <div className="flex gap-2">
-                            <button onClick={() => setShowAdjustRisk(false)} className="flex-1 bg-card hover:bg-muted text-foreground text-sm font-semibold py-2 rounded-xl border-none cursor-pointer">Cancel</button>
+
+                          <div>
+                            <label className="text-[10px] font-semibold text-muted-foreground uppercase block mb-1">
+                              Reason for Adjustment
+                            </label>
+                            <input
+                              type="text"
+                              placeholder="Describe justification (required)..."
+                              value={riskReason}
+                              onChange={(e) => setRiskReason(e.target.value)}
+                              className="w-full px-3 py-2 rounded-xl text-xs sm:text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"
+                            />
+                          </div>
+
+                          {riskError && <div className="text-xs text-rose-500 font-bold">{riskError}</div>}
+
+                          <div className="flex gap-2 pt-1">
+                            <button
+                              onClick={() => setShowAdjustRisk(false)}
+                              className="flex-1 bg-muted hover:bg-muted/80 text-foreground text-xs font-bold py-2 rounded-xl border-none cursor-pointer"
+                            >
+                              Cancel
+                            </button>
                             <button
                               onClick={() => void submitAdjustRisk()}
                               disabled={riskBusy}
-                              className="flex-1 bg-primary hover:bg-primary/90 text-primary-foreground text-sm font-bold py-2 rounded-xl border-none cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-40"
+                              className="flex-1 bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold py-2 rounded-xl border-none cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-40"
                             >
                               {riskBusy && <Loader2 className="size-3.5 animate-spin" />}
-                              Apply Adjustment
+                              Apply Score Adjustment
                             </button>
                           </div>
-                        </div>
+                        </motion.div>
                       )}
-                    </>
+                    </div>
                   ) : (
-                    <>
+                    /* OTHER LAZY TABS */
+                    <div className="space-y-4">
                       {tabLoading ? (
-                        <div className="flex justify-center py-16"><Loader2 className="size-6 animate-spin text-primary" /></div>
+                        <div className="flex flex-col items-center justify-center py-16 gap-3">
+                          <Loader2 className="size-8 animate-spin text-primary" />
+                          <span className="text-xs text-muted-foreground font-medium">Loading data...</span>
+                        </div>
                       ) : tabError ? (
-                        <div className="text-sm text-rose-500 font-semibold">{tabError}</div>
+                        <div className="text-xs text-rose-500 font-bold p-4 bg-rose-50 rounded-2xl">{tabError}</div>
                       ) : activeTab === 'assignments' ? (
-                        <div className="divide-y divide-muted/10 rounded-2xl bg-muted/10 overflow-hidden border-none">
+                        <div className="space-y-2">
                           {((tabCache.assignments as WorkerAssignment[] | undefined) ?? []).length === 0 ? (
-                            <div className="p-6 text-center text-sm text-muted-foreground">No assignments yet.</div>
-                          ) : (tabCache.assignments as WorkerAssignment[]).map(a => (
-                            <div key={a.uuid} className="p-3 text-sm flex justify-between items-center hover:bg-muted/20">
-                              <div><span className="font-medium text-foreground block">{a.task.title}</span><span className="text-xs text-muted-foreground">{formatDateTime(a.accepted_at)}</span></div>
-                              <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-muted text-muted-foreground">{a.status}</span>
+                            <div className="p-8 text-center bg-card rounded-2xl border border-border/40 space-y-2">
+                              <ClipboardList className="size-8 text-muted-foreground/40 mx-auto" />
+                              <div className="text-sm font-semibold text-foreground">No Assignments</div>
+                              <p className="text-xs text-muted-foreground">This earner has not accepted any tasks yet.</p>
                             </div>
-                          ))}
+                          ) : (
+                            (tabCache.assignments as WorkerAssignment[]).map((a) => (
+                              <div
+                                key={a.uuid}
+                                className="p-3.5 bg-card rounded-2xl border border-border/40 flex items-center justify-between text-xs sm:text-sm hover:border-border transition-colors"
+                              >
+                                <div className="min-w-0">
+                                  <span className="font-bold text-foreground block truncate">{a.task.title}</span>
+                                  <span className="text-[11px] text-muted-foreground font-mono block">
+                                    Accepted: {formatDateTime(a.accepted_at)}
+                                  </span>
+                                </div>
+                                <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-muted text-muted-foreground shrink-0">
+                                  {a.status}
+                                </span>
+                              </div>
+                            ))
+                          )}
                         </div>
                       ) : activeTab === 'submissions' ? (
-                        <div className="divide-y divide-muted/10 rounded-2xl bg-muted/10 overflow-hidden border-none">
+                        <div className="space-y-2">
                           {((tabCache.submissions as WorkerSubmission[] | undefined) ?? []).length === 0 ? (
-                            <div className="p-6 text-center text-sm text-muted-foreground">No submissions yet.</div>
-                          ) : (tabCache.submissions as WorkerSubmission[]).map(s => (
-                            <div key={s.uuid} className="p-3 text-sm flex justify-between items-center hover:bg-muted/20">
-                              <div><span className="font-medium text-foreground block">{s.task.title}</span><span className="text-xs text-muted-foreground">Attempt #{s.attempt_number} — {formatDateTime(s.submitted_at)}</span></div>
-                              <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-muted text-muted-foreground">{s.status}</span>
+                            <div className="p-8 text-center bg-card rounded-2xl border border-border/40 space-y-2">
+                              <FileCheck2 className="size-8 text-muted-foreground/40 mx-auto" />
+                              <div className="text-sm font-semibold text-foreground">No Submissions</div>
+                              <p className="text-xs text-muted-foreground">No task submissions recorded for this earner.</p>
                             </div>
-                          ))}
+                          ) : (
+                            (tabCache.submissions as WorkerSubmission[]).map((s) => (
+                              <div
+                                key={s.uuid}
+                                className="p-3.5 bg-card rounded-2xl border border-border/40 flex items-center justify-between text-xs sm:text-sm hover:border-border transition-colors"
+                              >
+                                <div className="min-w-0">
+                                  <span className="font-bold text-foreground block truncate">{s.task.title}</span>
+                                  <span className="text-[11px] text-muted-foreground font-mono block">
+                                    Attempt #{s.attempt_number} — {formatDateTime(s.submitted_at)}
+                                  </span>
+                                </div>
+                                <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-muted text-muted-foreground shrink-0">
+                                  {s.status}
+                                </span>
+                              </div>
+                            ))
+                          )}
                         </div>
                       ) : activeTab === 'withdrawals' ? (
-                        <div className="divide-y divide-muted/10 rounded-2xl bg-muted/10 overflow-hidden border-none">
+                        <div className="space-y-2">
                           {((tabCache.withdrawals as WorkerWithdrawal[] | undefined) ?? []).length === 0 ? (
-                            <div className="p-6 text-center text-sm text-muted-foreground">No withdrawals yet.</div>
-                          ) : (tabCache.withdrawals as WorkerWithdrawal[]).map(w => (
-                            <div key={w.uuid} className="p-3 text-sm flex justify-between items-center hover:bg-muted/20">
-                              <div><span className="font-medium text-foreground block font-mono">{w.net_amount.formatted}</span><span className="text-xs text-muted-foreground">{formatDateTime(w.created_at)}</span></div>
-                              <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-muted text-muted-foreground">{w.status}</span>
+                            <div className="p-8 text-center bg-card rounded-2xl border border-border/40 space-y-2">
+                              <Banknote className="size-8 text-muted-foreground/40 mx-auto" />
+                              <div className="text-sm font-semibold text-foreground">No Withdrawals</div>
+                              <p className="text-xs text-muted-foreground">No withdrawal request history.</p>
                             </div>
-                          ))}
+                          ) : (
+                            (tabCache.withdrawals as WorkerWithdrawal[]).map((w) => (
+                              <div
+                                key={w.uuid}
+                                className="p-3.5 bg-card rounded-2xl border border-border/40 flex items-center justify-between text-xs sm:text-sm hover:border-border transition-colors"
+                              >
+                                <div className="min-w-0">
+                                  <span className="font-bold font-mono text-emerald-600 dark:text-emerald-400 block">
+                                    {w.net_amount.formatted}
+                                  </span>
+                                  <span className="text-[11px] text-muted-foreground font-mono block">
+                                    Requested: {formatDateTime(w.created_at)}
+                                  </span>
+                                </div>
+                                <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-muted text-muted-foreground shrink-0">
+                                  {w.status}
+                                </span>
+                              </div>
+                            ))
+                          )}
                         </div>
                       ) : activeTab === 'risk-events' ? (
-                        <div className="divide-y divide-muted/10 rounded-2xl bg-muted/10 overflow-hidden border-none">
+                        <div className="space-y-2">
                           {((tabCache['risk-events'] as WorkerRiskEvent[] | undefined) ?? []).length === 0 ? (
-                            <div className="p-6 text-center text-sm text-muted-foreground">No risk events recorded.</div>
-                          ) : (tabCache['risk-events'] as WorkerRiskEvent[]).map(ev => (
-                            <div key={ev.uuid} className="p-3 text-sm flex justify-between items-center hover:bg-muted/20">
-                              <div><span className="font-medium text-foreground block">{ev.rule_code}</span><span className="text-xs text-muted-foreground">{ev.severity} — {formatDateTime(ev.created_at)}</span></div>
-                              <span className={`font-mono text-sm font-bold ${ev.score_delta > 0 ? 'text-rose-500' : 'text-emerald-500'}`}>{ev.score_delta > 0 ? '+' : ''}{ev.score_delta}</span>
+                            <div className="p-8 text-center bg-card rounded-2xl border border-border/40 space-y-2">
+                              <AlertTriangle className="size-8 text-muted-foreground/40 mx-auto" />
+                              <div className="text-sm font-semibold text-foreground">No Risk Events</div>
+                              <p className="text-xs text-muted-foreground">No security or risk incidents logged.</p>
                             </div>
-                          ))}
+                          ) : (
+                            (tabCache['risk-events'] as WorkerRiskEvent[]).map((ev) => (
+                              <div
+                                key={ev.uuid}
+                                className="p-3.5 bg-card rounded-2xl border border-border/40 flex items-center justify-between text-xs sm:text-sm hover:border-border transition-colors"
+                              >
+                                <div className="min-w-0">
+                                  <span className="font-bold text-foreground block">{ev.rule_code}</span>
+                                  <span className="text-[11px] text-muted-foreground font-mono block">
+                                    Severity: {ev.severity} — {formatDateTime(ev.created_at)}
+                                  </span>
+                                </div>
+                                <span
+                                  className={`font-mono font-bold text-xs px-2.5 py-1 rounded-lg shrink-0 ${
+                                    ev.score_delta > 0
+                                      ? 'bg-rose-50 text-rose-600 dark:bg-rose-950/40 dark:text-rose-400'
+                                      : 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-400'
+                                  }`}
+                                >
+                                  {ev.score_delta > 0 ? '+' : ''}
+                                  {ev.score_delta}
+                                </span>
+                              </div>
+                            ))
+                          )}
                         </div>
                       ) : activeTab === 'devices' ? (
-                        <div className="divide-y divide-muted/10 rounded-2xl bg-muted/10 overflow-hidden border-none">
+                        <div className="space-y-2">
                           {((tabCache.devices as WorkerDevice[] | undefined) ?? []).length === 0 ? (
-                            <div className="p-6 text-center text-sm text-muted-foreground">No devices registered.</div>
-                          ) : (tabCache.devices as WorkerDevice[]).map(d => (
-                            <div key={d.uuid} className="p-3 text-sm flex justify-between items-center hover:bg-muted/20">
-                              <div><span className="font-medium text-foreground block">{d.name ?? d.platform ?? 'Unknown device'}</span><span className="text-xs text-muted-foreground font-mono">{d.last_ip} — {formatDateTime(d.last_used_at)}</span></div>
-                              {d.revoked_at ? <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 dark:bg-rose-950/30 dark:text-rose-400">Revoked</span> : d.trusted_at ? <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400">Trusted</span> : null}
+                            <div className="p-8 text-center bg-card rounded-2xl border border-border/40 space-y-2">
+                              <Smartphone className="size-8 text-muted-foreground/40 mx-auto" />
+                              <div className="text-sm font-semibold text-foreground">No Registered Devices</div>
+                              <p className="text-xs text-muted-foreground">No registered devices found.</p>
                             </div>
-                          ))}
+                          ) : (
+                            (tabCache.devices as WorkerDevice[]).map((d) => (
+                              <div
+                                key={d.uuid}
+                                className="p-3.5 bg-card rounded-2xl border border-border/40 flex items-center justify-between text-xs sm:text-sm hover:border-border transition-colors"
+                              >
+                                <div className="min-w-0">
+                                  <span className="font-bold text-foreground block truncate">
+                                    {d.name ?? d.platform ?? 'Unknown device'}
+                                  </span>
+                                  <span className="text-[11px] text-muted-foreground font-mono block">
+                                    IP: {d.last_ip} — Last active: {formatDateTime(d.last_used_at)}
+                                  </span>
+                                </div>
+                                <div className="shrink-0">
+                                  {d.revoked_at ? (
+                                    <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-400">
+                                      Revoked
+                                    </span>
+                                  ) : d.trusted_at ? (
+                                    <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400">
+                                      Trusted
+                                    </span>
+                                  ) : (
+                                    <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-muted text-muted-foreground">Standard</span>
+                                  )}
+                                </div>
+                              </div>
+                            ))
+                          )}
                         </div>
                       ) : activeTab === 'bank' ? (
-                        <div className="space-y-2">
+                        <div className="space-y-3">
                           {((tabCache.bank as WorkerBankAccount[] | undefined) ?? []).length === 0 ? (
-                            <div className="p-6 text-center text-sm text-muted-foreground bg-muted/10 rounded-2xl">No bank accounts on file.</div>
-                          ) : (tabCache.bank as WorkerBankAccount[]).map(b => (
-                            <div key={b.uuid} className="p-3 text-sm bg-muted/10 rounded-2xl space-y-2">
-                              <div className="flex justify-between items-center">
-                                <div><span className="font-medium text-foreground block">{b.bank_name} {b.is_primary && <span className="text-xs text-primary font-bold">(Primary)</span>}</span><span className="text-xs text-muted-foreground font-mono">{b.account_name} — {b.masked_number}</span></div>
-                                <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-muted text-muted-foreground">{b.status}</span>
-                              </div>
-                              {b.status !== 'VERIFIED' && (
-                                bankOverridePrompt === b.uuid ? (
-                                  <div className="flex gap-2">
-                                    <input
-                                      type="text"
-                                      placeholder="Override reason (required)..."
-                                      value={bankOverrideReason}
-                                      onChange={(e) => setBankOverrideReason(e.target.value)}
-                                      className="flex-1 px-2.5 py-1.5 rounded-lg text-sm bg-card text-foreground focus:outline-none border-none"
-                                    />
-                                    <button
-                                      onClick={() => void handleOverrideBankMismatch(b.uuid)}
-                                      disabled={bankOverrideBusy || !bankOverrideReason.trim()}
-                                      className="bg-primary hover:bg-primary/90 disabled:opacity-40 text-primary-foreground text-xs font-bold px-2.5 py-1.5 rounded-lg border-none cursor-pointer"
-                                    >
-                                      Confirm
-                                    </button>
-                                    <button onClick={() => { setBankOverridePrompt(null); setBankOverrideReason(''); }} className="bg-muted text-foreground text-xs font-bold px-2.5 py-1.5 rounded-lg border-none cursor-pointer">Cancel</button>
-                                  </div>
-                                ) : (
-                                  <button
-                                    onClick={() => setBankOverridePrompt(b.uuid)}
-                                    className="text-xs font-bold text-primary hover:underline"
-                                  >
-                                    Override Mismatch
-                                  </button>
-                                )
-                              )}
+                            <div className="p-8 text-center bg-card rounded-2xl border border-border/40 space-y-2">
+                              <Landmark className="size-8 text-muted-foreground/40 mx-auto" />
+                              <div className="text-sm font-semibold text-foreground">No Bank Accounts</div>
+                              <p className="text-xs text-muted-foreground">No linked bank accounts on file.</p>
                             </div>
-                          ))}
+                          ) : (
+                            (tabCache.bank as WorkerBankAccount[]).map((b) => (
+                              <div key={b.uuid} className="p-4 bg-card rounded-2xl border border-border/40 space-y-3">
+                                <div className="flex justify-between items-start">
+                                  <div>
+                                    <span className="font-bold text-foreground block text-sm sm:text-base">
+                                      {b.bank_name}{' '}
+                                      {b.is_primary && <span className="text-xs text-primary font-extrabold ml-1">(Primary)</span>}
+                                    </span>
+                                    <span className="text-xs text-muted-foreground font-mono block mt-0.5">
+                                      {b.account_name} — {b.masked_number}
+                                    </span>
+                                  </div>
+                                  <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-muted text-muted-foreground">
+                                    {b.status}
+                                  </span>
+                                </div>
+
+                                {b.status !== 'VERIFIED' &&
+                                  (bankOverridePrompt === b.uuid ? (
+                                    <div className="flex flex-col sm:flex-row gap-2 pt-2 border-t border-border/30">
+                                      <input
+                                        type="text"
+                                        placeholder="Reason for name mismatch override..."
+                                        value={bankOverrideReason}
+                                        onChange={(e) => setBankOverrideReason(e.target.value)}
+                                        className="flex-1 px-3 py-1.5 rounded-lg text-xs bg-muted/40 text-foreground focus:outline-none border-none"
+                                      />
+                                      <div className="flex gap-2 justify-end">
+                                        <button
+                                          onClick={() => {
+                                            setBankOverridePrompt(null);
+                                            setBankOverrideReason('');
+                                          }}
+                                          className="bg-muted text-foreground text-xs font-medium px-3 py-1.5 rounded-lg border-none cursor-pointer"
+                                        >
+                                          Cancel
+                                        </button>
+                                        <button
+                                          onClick={() => void handleOverrideBankMismatch(b.uuid)}
+                                          disabled={bankOverrideBusy || !bankOverrideReason.trim()}
+                                          className="bg-primary hover:bg-primary/90 disabled:opacity-40 text-primary-foreground text-xs font-bold px-3 py-1.5 rounded-lg border-none cursor-pointer"
+                                        >
+                                          Confirm Override
+                                        </button>
+                                      </div>
+                                    </div>
+                                  ) : (
+                                    <button
+                                      onClick={() => setBankOverridePrompt(b.uuid)}
+                                      className="text-xs font-bold text-primary hover:underline cursor-pointer"
+                                    >
+                                      Override Bank Mismatch
+                                    </button>
+                                  ))}
+                              </div>
+                            ))
+                          )}
                         </div>
                       ) : activeTab === 'social' ? (
-                        <div className="space-y-2">
+                        <div className="space-y-3">
                           {((tabCache.social as WorkerSocialAccount[] | undefined) ?? []).length === 0 ? (
-                            <div className="p-6 text-center text-sm text-muted-foreground bg-muted/10 rounded-2xl">No social accounts linked.</div>
-                          ) : (tabCache.social as WorkerSocialAccount[]).map(s => (
-                            <div key={s.uuid} className="p-3 text-sm bg-muted/10 rounded-2xl flex justify-between items-center">
-                              <div><span className="font-medium text-foreground block">{s.platform}</span><span className="text-xs text-muted-foreground font-mono">@{s.handle}</span></div>
-                              <div className="flex items-center gap-2">
-                                <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-muted text-muted-foreground">{s.status}</span>
-                                {s.status !== 'VERIFIED' && (
-                                  <button
-                                    onClick={() => void handleVerifySocial(s.uuid)}
-                                    disabled={socialBusyUuid === s.uuid}
-                                    className="text-xs font-bold text-primary hover:underline disabled:opacity-40 flex items-center gap-1"
-                                  >
-                                    {socialBusyUuid === s.uuid && <Loader2 className="size-3 animate-spin" />}
-                                    Verify
-                                  </button>
-                                )}
-                              </div>
+                            <div className="p-8 text-center bg-card rounded-2xl border border-border/40 space-y-2">
+                              <Share2 className="size-8 text-muted-foreground/40 mx-auto" />
+                              <div className="text-sm font-semibold text-foreground">No Social Accounts</div>
+                              <p className="text-xs text-muted-foreground">No connected social media accounts.</p>
                             </div>
-                          ))}
+                          ) : (
+                            (tabCache.social as WorkerSocialAccount[]).map((s) => (
+                              <div
+                                key={s.uuid}
+                                className="p-3.5 bg-card rounded-2xl border border-border/40 flex items-center justify-between text-xs sm:text-sm"
+                              >
+                                <div>
+                                  <span className="font-bold text-foreground block">{s.platform}</span>
+                                  <span className="text-xs text-muted-foreground font-mono">@{s.handle}</span>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                  <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-muted text-muted-foreground">
+                                    {s.status}
+                                  </span>
+                                  {s.status !== 'VERIFIED' && (
+                                    <button
+                                      onClick={() => void handleVerifySocial(s.uuid)}
+                                      disabled={socialBusyUuid === s.uuid}
+                                      className="text-xs font-bold text-primary hover:underline cursor-pointer disabled:opacity-40 flex items-center gap-1"
+                                    >
+                                      {socialBusyUuid === s.uuid && <Loader2 className="size-3 animate-spin" />}
+                                      Verify
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            ))
+                          )}
                         </div>
                       ) : activeTab === 'wallet' ? (
                         (() => {
                           const wd = tabCache.wallet as WorkerWalletDetail | undefined;
-                          if (!wd) return <div className="p-6 text-center text-sm text-muted-foreground">No wallet data.</div>;
+                          if (!wd)
+                            return (
+                              <div className="p-8 text-center bg-card rounded-2xl border border-border/40 text-muted-foreground text-xs">
+                                No wallet data found.
+                              </div>
+                            );
                           return (
                             <div className="space-y-4">
-                              <div className="rounded-2xl p-4 bg-muted/10 space-y-2 border-none">
-                                <div className="grid grid-cols-3 gap-2 text-sm">
-                                  <div><span className="text-muted-foreground block text-xs">Available</span><span className="font-bold font-mono">{wd.wallet.available.formatted}</span></div>
-                                  <div><span className="text-muted-foreground block text-xs">Pending</span><span className="font-bold font-mono text-amber-500">{wd.wallet.pending.formatted}</span></div>
-                                  <div><span className="text-muted-foreground block text-xs">Bonus</span><span className="font-bold font-mono">{wd.wallet.bonus.formatted}</span></div>
+                              <div className="rounded-2xl p-4 sm:p-5 bg-card border border-border/40 space-y-3">
+                                <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Balances</h4>
+                                <div className="grid grid-cols-3 gap-2 bg-muted/20 p-3 rounded-xl text-xs sm:text-sm">
+                                  <div>
+                                    <span className="text-muted-foreground block text-[10px] uppercase font-semibold">Available</span>
+                                    <span className="font-bold font-mono text-emerald-600 dark:text-emerald-400">
+                                      {wd.wallet.available.formatted}
+                                    </span>
+                                  </div>
+                                  <div>
+                                    <span className="text-muted-foreground block text-[10px] uppercase font-semibold">Pending</span>
+                                    <span className="font-bold font-mono text-amber-600 dark:text-amber-400">
+                                      {wd.wallet.pending.formatted}
+                                    </span>
+                                  </div>
+                                  <div>
+                                    <span className="text-muted-foreground block text-[10px] uppercase font-semibold">Bonus</span>
+                                    <span className="font-bold font-mono text-primary">{wd.wallet.bonus.formatted}</span>
+                                  </div>
                                 </div>
-                                <div className="grid grid-cols-2 gap-2 text-sm pt-2">
-                                  <div><span className="text-muted-foreground block text-xs">Lifetime Earned</span><span className="font-semibold font-mono">₦{(wd.wallet.lifetime_earned_kobo / 100).toLocaleString()}</span></div>
-                                  <div><span className="text-muted-foreground block text-xs">Lifetime Withdrawn</span><span className="font-semibold font-mono">₦{(wd.wallet.lifetime_withdrawn_kobo / 100).toLocaleString()}</span></div>
+
+                                <div className="grid grid-cols-2 gap-2 text-xs sm:text-sm pt-2">
+                                  <div className="bg-muted/20 p-2.5 rounded-xl">
+                                    <span className="text-muted-foreground block text-[10px] uppercase font-semibold">Lifetime Earned</span>
+                                    <span className="font-bold font-mono text-foreground">
+                                      ₦{(wd.wallet.lifetime_earned_kobo / 100).toLocaleString()}
+                                    </span>
+                                  </div>
+                                  <div className="bg-muted/20 p-2.5 rounded-xl">
+                                    <span className="text-muted-foreground block text-[10px] uppercase font-semibold">Lifetime Withdrawn</span>
+                                    <span className="font-bold font-mono text-foreground">
+                                      ₦{(wd.wallet.lifetime_withdrawn_kobo / 100).toLocaleString()}
+                                    </span>
+                                  </div>
                                 </div>
                               </div>
-                              <div className="space-y-1.5">
-                                <h4 className="text-xs font-semibold text-muted-foreground uppercase">Recent Transactions</h4>
-                                <div className="divide-y divide-muted/10 rounded-2xl bg-muted/10 overflow-hidden border-none">
+
+                              <div className="space-y-2">
+                                <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Recent Transactions</h4>
+                                <div className="space-y-2">
                                   {wd.recent_transactions.length === 0 ? (
-                                    <div className="p-4 text-center text-sm text-muted-foreground">No recent transactions.</div>
-                                  ) : wd.recent_transactions.map(t => (
-                                    <div key={t.uuid} className="p-3 text-sm flex justify-between items-center">
-                                      <span className="font-medium text-foreground">{t.description ?? t.type}</span>
-                                      <span className="text-xs text-muted-foreground font-mono">{formatDateTime(t.created_at)}</span>
+                                    <div className="p-6 text-center text-xs text-muted-foreground bg-card rounded-2xl border border-border/40">
+                                      No recent transactions.
                                     </div>
-                                  ))}
+                                  ) : (
+                                    wd.recent_transactions.map((t) => (
+                                      <div
+                                        key={t.uuid}
+                                        className="p-3.5 bg-card rounded-2xl border border-border/40 flex items-center justify-between text-xs sm:text-sm"
+                                      >
+                                        <span className="font-bold text-foreground">{t.description ?? t.type}</span>
+                                        <span className="text-xs text-muted-foreground font-mono">{formatDateTime(t.created_at)}</span>
+                                      </div>
+                                    ))
+                                  )}
                                 </div>
                               </div>
                             </div>
                           );
                         })()
                       ) : null}
-                    </>
+                    </div>
                   )}
                 </div>
 
                 {/* Drawer Footer Actions */}
                 {activeWorker && (
-                  <div className="px-6 py-5 bg-muted/20 flex flex-col gap-3 border-none">
+                  <div className="px-4 sm:px-6 py-4 bg-muted/30 border-t border-border/30 space-y-3">
                     {actionPrompt && (
-                      <div className="bg-card rounded-xl p-3 flex flex-col gap-2 border-none shadow-sm">
-                        <span className="text-sm font-semibold">{ACTION_META[actionPrompt].label}</span>
+                      <div className="bg-card rounded-2xl p-4 space-y-3 border border-border/60 shadow-sm">
+                        <span className="text-sm font-bold text-foreground block">{ACTION_META[actionPrompt].label}</span>
                         <input
                           type="text"
                           placeholder={ACTION_META[actionPrompt].requireReason ? 'Reason (required)...' : 'Reason (optional)...'}
                           value={actionReason}
                           onChange={(e) => setActionReason(e.target.value)}
-                          className="px-3 py-2 rounded-lg text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"
+                          className="w-full px-3 py-2 rounded-xl text-xs sm:text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"
                         />
-                        {actionError && <div className="text-sm text-rose-500 font-semibold">{actionError}</div>}
+                        {actionError && <div className="text-xs font-bold text-rose-500">{actionError}</div>}
                         <div className="flex gap-2 justify-end">
-                          <button onClick={() => { setActionPrompt(null); setActionReason(''); setActionError(''); }} className="bg-muted hover:bg-muted/80 text-foreground text-sm font-semibold px-3 py-1.5 rounded-lg border-none cursor-pointer">Cancel</button>
+                          <button
+                            onClick={() => {
+                              setActionPrompt(null);
+                              setActionReason('');
+                              setActionError('');
+                            }}
+                            className="bg-muted hover:bg-muted/80 text-foreground text-xs font-medium px-3.5 py-1.5 rounded-xl border-none cursor-pointer"
+                          >
+                            Cancel
+                          </button>
                           <button
                             onClick={() => void runAccountAction(actionPrompt)}
                             disabled={actionBusy}
-                            className="bg-primary hover:bg-primary/90 disabled:opacity-40 text-primary-foreground text-sm font-bold px-3 py-1.5 rounded-lg border-none cursor-pointer flex items-center gap-1.5"
+                            className="bg-primary hover:bg-primary/90 disabled:opacity-40 text-primary-foreground text-xs font-bold px-3.5 py-1.5 rounded-xl border-none cursor-pointer flex items-center gap-1.5"
                           >
                             {actionBusy && <Loader2 className="size-3.5 animate-spin" />}
-                            Confirm
+                            Confirm Action
                           </button>
                         </div>
                       </div>
                     )}
 
-                    <div className="flex gap-2 flex-wrap">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                       {activeWorker.account_status === 'ACTIVE' ? (
-                        <button onClick={() => setActionPrompt('suspend')} className="flex-1 min-w-32 bg-amber-50 text-amber-600 hover:bg-amber-100 dark:bg-amber-950/20 dark:text-amber-400 text-center py-2.5 text-sm font-bold rounded-xl border-none transition-all cursor-pointer flex items-center justify-center gap-1.5">
+                        <button
+                          onClick={() => setActionPrompt('suspend')}
+                          className="bg-amber-500/10 hover:bg-amber-500/20 text-amber-600 dark:text-amber-400 text-center py-2.5 text-xs font-bold rounded-xl border border-amber-500/20 transition-all cursor-pointer flex items-center justify-center gap-1.5"
+                        >
                           <UserX className="size-3.5" /> Suspend
                         </button>
                       ) : (
-                        <button onClick={() => setActionPrompt('reactivate')} className="flex-1 min-w-32 bg-emerald-50 text-emerald-600 hover:bg-emerald-100 dark:bg-emerald-950/20 dark:text-emerald-400 text-center py-2.5 text-sm font-bold rounded-xl border-none transition-all cursor-pointer flex items-center justify-center gap-1.5">
+                        <button
+                          onClick={() => setActionPrompt('reactivate')}
+                          className="bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-center py-2.5 text-xs font-bold rounded-xl border border-emerald-500/20 transition-all cursor-pointer flex items-center justify-center gap-1.5"
+                        >
                           <UserCheck className="size-3.5" /> Reactivate
                         </button>
                       )}
+
                       {activeWorker.account_status !== 'BANNED' && (
-                        <button onClick={() => setActionPrompt('ban')} className="flex-1 min-w-32 bg-rose-50 text-rose-600 hover:bg-rose-100 dark:bg-rose-950/20 dark:text-rose-400 text-center py-2.5 text-sm font-bold rounded-xl border-none transition-all cursor-pointer flex items-center justify-center gap-1.5">
+                        <button
+                          onClick={() => setActionPrompt('ban')}
+                          className="bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 text-center py-2.5 text-xs font-bold rounded-xl border border-rose-500/20 transition-all cursor-pointer flex items-center justify-center gap-1.5"
+                        >
                           <Ban className="size-3.5" /> Ban
                         </button>
                       )}
-                      <button onClick={() => setShowAdjustRisk(v => !v)} className="flex-1 min-w-32 bg-card hover:bg-muted text-foreground text-center py-2.5 text-sm font-bold rounded-xl transition-all flex items-center justify-center gap-1.5 border-none cursor-pointer shadow-sm">
+
+                      <button
+                        onClick={() => setShowAdjustRisk((v) => !v)}
+                        className="bg-card hover:bg-muted text-foreground text-center py-2.5 text-xs font-bold rounded-xl border border-border/50 transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
+                      >
                         <Gauge className="size-3.5" /> Adjust Risk
                       </button>
-                      {activeWorker.wallet && (
-                        activeWorker.wallet.status === 'ACTIVE' ? (
-                          <button onClick={() => setActionPrompt('freeze')} className="flex-1 min-w-32 bg-card hover:bg-muted text-foreground text-center py-2.5 text-sm font-bold rounded-xl transition-all flex items-center justify-center gap-1.5 border-none cursor-pointer shadow-sm">
+
+                      {activeWorker.wallet &&
+                        (activeWorker.wallet.status === 'ACTIVE' ? (
+                          <button
+                            onClick={() => setActionPrompt('freeze')}
+                            className="bg-card hover:bg-muted text-foreground text-center py-2.5 text-xs font-bold rounded-xl border border-border/50 transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
+                          >
                             <Lock className="size-3.5" /> Freeze Wallet
                           </button>
                         ) : (
-                          <button onClick={() => setActionPrompt('unfreeze')} className="flex-1 min-w-32 bg-card hover:bg-muted text-foreground text-center py-2.5 text-sm font-bold rounded-xl transition-all flex items-center justify-center gap-1.5 border-none cursor-pointer shadow-sm">
-                            <Unlock className="size-3.5" /> Unfreeze Wallet
+                          <button
+                            onClick={() => setActionPrompt('unfreeze')}
+                            className="bg-card hover:bg-muted text-foreground text-center py-2.5 text-xs font-bold rounded-xl border border-border/50 transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
+                          >
+                            <Unlock className="size-3.5" /> Unfreeze
                           </button>
-                        )
-                      )}
+                        ))}
                     </div>
                   </div>
                 )}
-
-              </div>
+              </motion.div>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </AnimatePresence>
     </div>
   );
 }

@@ -21,8 +21,8 @@ export interface CreateTaskCategoryPayload {
   sort_order?: number
 }
 
-function create(payload: CreateTaskCategoryPayload): Promise<{ uuid: string }> {
-  return apiRequest<{ uuid: string }>("/admin/task-categories", { method: "POST", body: payload })
+function create(payload: CreateTaskCategoryPayload): Promise<TaskCategory> {
+  return apiRequest<TaskCategory>("/admin/task-categories", { method: "POST", body: payload })
 }
 
 export interface UpdateTaskCategoryPayload {
@@ -33,17 +33,22 @@ export interface UpdateTaskCategoryPayload {
   is_active?: boolean
 }
 
-function update(uuid: string, payload: UpdateTaskCategoryPayload): Promise<{ uuid: string }> {
-  return apiRequest<{ uuid: string }>(`/admin/task-categories/${uuid}`, { method: "PUT", body: payload })
+function update(uuid: string, payload: UpdateTaskCategoryPayload): Promise<TaskCategory> {
+  return apiRequest<TaskCategory>(`/admin/task-categories/${uuid}`, { method: "PUT", body: payload })
 }
 
-function deactivate(uuid: string): Promise<{ uuid: string; is_active: boolean }> {
+function disable(uuid: string): Promise<{ uuid: string; is_active: boolean }> {
   return apiRequest<{ uuid: string; is_active: boolean }>(`/admin/task-categories/${uuid}/deactivate`, { method: "POST" })
+}
+
+function enable(uuid: string): Promise<{ uuid: string; is_active: boolean }> {
+  return apiRequest<{ uuid: string; is_active: boolean }>(`/admin/task-categories/${uuid}/activate`, { method: "POST" })
 }
 
 export const taskCategoryApi = {
   list,
   create,
   update,
-  deactivate,
+  disable,
+  enable,
 }

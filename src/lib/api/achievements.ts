@@ -45,8 +45,8 @@ function list(): Promise<Achievement[]> {
   return apiRequest<Achievement[]>("/admin/achievements")
 }
 
-function create(payload: CreateAchievementPayload): Promise<{ uuid: string }> {
-  return apiRequest<{ uuid: string }>("/admin/achievements", { method: "POST", body: payload })
+function create(payload: CreateAchievementPayload): Promise<Achievement> {
+  return apiRequest<Achievement>("/admin/achievements", { method: "POST", body: payload })
 }
 
 function update(uuid: string, payload: UpdateAchievementPayload): Promise<{ uuid: string }> {

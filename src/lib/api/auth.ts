@@ -28,7 +28,7 @@ export interface LoginPayload {
 }
 
 function login(payload: LoginPayload): Promise<AuthSession> {
-  return apiRequest<AuthSession>("/auth/login", {
+  return apiRequest<AuthSession>("/admin/auth/login", {
     method: "POST",
     auth: false,
     body: { ...payload, device: getDeviceInfo() },
@@ -36,7 +36,7 @@ function login(payload: LoginPayload): Promise<AuthSession> {
 }
 
 function logout(): Promise<void> {
-  return apiRequest<void>("/auth/logout", { method: "POST" })
+  return apiRequest<void>("/admin/auth/logout", { method: "POST" })
 }
 
 function me(): Promise<AuthUser> {

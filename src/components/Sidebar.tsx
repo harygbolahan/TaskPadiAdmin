@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   Compass, 
@@ -24,13 +24,11 @@ import {
   GitMerge, 
   MessageSquare,
   FileText, 
-  Terminal, 
   Lock, 
   UserCheck, 
   Settings, 
   Server,
   Cpu,
-  Globe,
   LogOut,
   X,
   LineChart,
@@ -115,7 +113,7 @@ export default function Sidebar({
         { name: 'Dashboard', tabName: 'Dashboard', icon: Activity },
         { name: 'Workers', tabName: 'Workers', icon: Users },
         { name: 'Worker Verification', tabName: 'Worker Verification', icon: Shield },
-        { name: 'Worker Groups', tabName: 'Worker Groups', icon: Sliders },
+        // { name: 'Worker Groups', tabName: 'Worker Groups', icon: Sliders },
       ]
     },
     {
@@ -179,15 +177,15 @@ export default function Sidebar({
       name: 'System Administration',
       items: [
         { name: 'Reports Suite', tabName: 'Reports', icon: FileText },
-        { name: 'Audit Logs', tabName: 'Audit Logs', icon: Terminal },
+        // { name: 'Audit Logs', tabName: 'Audit Logs', icon: Terminal },
         { name: 'Activity Logs', tabName: 'Activity Logs', icon: Activity },
         { name: 'Roles & Permissions', tabName: 'Roles & Permissions', icon: Lock },
         { name: 'Admins', tabName: 'Admins', icon: UserCheck },
         { name: 'Settings', tabName: 'Settings', icon: Settings },
         { name: 'System Health', tabName: 'System Health', icon: Server },
-        { name: 'API Logs', tabName: 'API Logs', icon: Terminal },
+        // { name: 'API Logs', tabName: 'API Logs', icon: Terminal },
         { name: 'Queues', tabName: 'Queues', icon: Cpu },
-        { name: 'Integrations', tabName: 'Integrations', icon: Globe },
+        // { name: 'Integrations', tabName: 'Integrations', icon: Globe },
       ]
     }
   ];
@@ -196,8 +194,8 @@ export default function Sidebar({
   const getBadgeCount = (item: typeof categories[0]['items'][0]) => {
     if (item.tabName === 'Withdrawals') return pendingWithdrawalsCount;
     if ('badge' in item && typeof item.badge === 'function') {
-      if (item.tabName === 'Task Submissions') return item.badge(submissions);
-      if (item.tabName === 'Support Tickets') return item.badge(supportTickets);
+      if (item.tabName === 'Task Submissions') return item.badge(submissions as any);
+      if (item.tabName === 'Support Tickets') return item.badge(supportTickets as any);
     }
     return 0;
   };

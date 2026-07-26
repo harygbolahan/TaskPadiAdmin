@@ -90,13 +90,18 @@ interface ReportViewMap {
 
 export interface ReportHistoryEntry {
   uuid: string
+  id?: string
   type: ReportType
+  report_type?: ReportType
   status: ReportStatus
   row_count: number | null
   error: string | null
   requested_by: string | null
   completed_at: string | null
   created_at: string | null
+  from_date?: string
+  to_date?: string
+  file_path?: string
 }
 
 export interface PageInfo {
@@ -119,10 +124,10 @@ function extractPageInfo(meta: Record<string, unknown>): PageInfo | null {
   }
 }
 
-function buildQuery(params: Record<string, string | number | boolean | undefined>): string {
+function buildQuery(params: Record<string, any>): string {
   const query = new URLSearchParams()
   for (const [key, value] of Object.entries(params)) {
-    if (value !== undefined && value !== "") query.set(key, String(value))
+    if (value !== undefined && value !== null && value !== "") query.set(key, String(value))
   }
   const suffix = query.toString()
   return suffix ? `?${suffix}` : ""
@@ -137,8 +142,13 @@ function view<K extends ReportType>(type: K, range: ReportDateRange = {}): Promi
   return apiRequest<ReportViewMap[K]>(`/admin/reports/${type}${buildQuery(range)}`)
 }
 
-function exportReport(type: ReportType, range: ReportDateRange = {}): Promise<{ uuid: string; status: ReportStatus }> {
-  return apiRequest<{ uuid: string; status: ReportStatus }>(`/admin/reports/${type}/export${buildQuery(range)}`, { method: "POST" })
+function exportReport(type: ReportType | { report_type: ReportType; from_date?: string; to_date?: string }, range: ReportDateRange = {}): Promise<{ uuid: string; id: string; status: ReportStatus }> {
+  const rType = typeof type === "string" ? type : type.report_type
+  const rRange = typeof type === "string" ? range : { date_from: type.from_date, date_to: type.to_date }
+  return apiRequest<{ uuid: string; id?: string; status: ReportStatus }>(`/admin/reports/${rType}/export${buildQuery(rRange)}`, { method: "POST" }).then((res) => ({
+    ...res,
+    id: res.id || res.uuid,
+  }))
 }
 
 async function history(params: { page?: number; per_page?: number } = {}): Promise<{ data: ReportHistoryEntry[]; pageInfo: PageInfo | null }> {
@@ -150,4 +160,16 @@ function downloadLink(uuid: string): Promise<{ download_url: string; expires_in_
   return apiRequest<{ download_url: string; expires_in_minutes: number }>(`/admin/reports/${uuid}/download-link`)
 }
 
-export const reportApi = { view, export: exportReport, history, downloadLink }
+function downloadUrl(uuid?: string): string {
+  return `/api/v1/admin/reports/${uuid ?? ''}/download-link`
+}
+
+export const reportApi = {
+  view,
+  export: exportReport,
+  generate: exportReport,
+  show: (typeOrUuid: string) => apiRequest<any>(`/admin/reports/${typeOrUuid}`),
+  history,
+  downloadLink,
+  downloadUrl,
+}

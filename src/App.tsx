@@ -6,11 +6,9 @@ import {
   Moon,
   Server,
   Zap,
-  Check,
-  Menu,
-  Loader2
+  Menu
 } from 'lucide-react';
-import { dashboardApi, type SystemHealthWidget } from '@/lib/api/dashboard';
+import { motion, AnimatePresence } from 'framer-motion';
 import { withdrawalApi } from '@/lib/api/withdrawal';
 
 // Import Types
@@ -53,12 +51,15 @@ import Leaderboards from './pages/Leaderboards';
 import Withdrawals from './pages/Withdrawals';
 import ReferralProgram from './pages/ReferralProgram';
 import AnnouncementsManager from './pages/AnnouncementsManager';
+import SupportTickets from './pages/SupportTickets';
 import Reports from './pages/Reports';
 import AuditLogs from './pages/AuditLogs';
 import ActivityLogs from './pages/ActivityLogs';
 import RolesPermissions from './pages/RolesPermissions';
 import AdminsPage from './pages/AdminsPage';
 import SettingsPage from './pages/Settings';
+import SystemHealth from './pages/SystemHealth';
+import ApiLogs from './pages/ApiLogs';
 import QueuesMonitor from './pages/QueuesMonitor';
 import Integrations from './pages/Integrations';
 import RevenueAnalytics from './pages/RevenueAnalytics';
@@ -66,7 +67,7 @@ import UserGrowthAnalytics from './pages/UserGrowthAnalytics';
 
 // Sidebar component
 import Sidebar from './components/Sidebar';
-import { motion, AnimatePresence } from 'framer-motion';
+
 import LoginPage from './pages/LoginPage';
 import { useAuth } from '@/context/AuthContext';
 
@@ -218,7 +219,7 @@ export default function App() {
           ========================================== */}
       <AnimatePresence>
         {isMobileSidebarOpen && (
-          <div className="fixed inset-0 z-[90] flex md:hidden">
+          <div className="fixed inset-0 z-90 flex md:hidden">
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -280,7 +281,7 @@ export default function App() {
             />
             {/* Global Search simulated results */}
             {showSearchResults && (
-              <div className="absolute top-12 left-0 w-full bg-card border border-border rounded-xl shadow-lg z-[80] overflow-hidden text-sm">
+              <div className="absolute top-12 left-0 w-full bg-card border border-border rounded-xl shadow-lg z-80 overflow-hidden text-sm">
                 <div className="bg-muted/40 px-3.5 py-2 border-b border-border font-semibold text-[11px] text-muted-foreground uppercase tracking-wide">
                   Earners Matches
                 </div>
@@ -303,7 +304,7 @@ export default function App() {
                     className="px-3.5 py-2.5 hover:bg-muted/40 cursor-pointer flex justify-between"
                     onClick={() => { setActiveTab('Tasks'); setShowSearchResults(false); setGlobalSearch(''); }}
                   >
-                    <span className="font-semibold truncate max-w-[150px]">{t.title}</span>
+                    <span className="font-semibold truncate max-w-37.5">{t.title}</span>
                     <span className="font-mono text-xs text-muted-foreground">{t.id}</span>
                   </div>
                 ))}
@@ -358,7 +359,7 @@ export default function App() {
               </button>
 
               {showNotifications && (
-                <div className="absolute right-0 top-12 w-80 bg-card border border-border rounded-2xl shadow-lg z-[80] overflow-hidden text-sm font-sans">
+                <div className="absolute right-0 top-12 w-80 bg-card border border-border rounded-2xl shadow-lg z-80 overflow-hidden text-sm font-sans">
                   <div className="px-4 py-3 border-b border-border font-semibold flex justify-between items-center text-foreground">
                     <span>Notifications ({notifications.filter(n => !n.read).length})</span>
                     <button
@@ -368,7 +369,7 @@ export default function App() {
                       Clear unread
                     </button>
                   </div>
-                  <div className="divide-y divide-border max-h-[240px] overflow-y-auto">
+                  <div className="divide-y divide-border max-h-60 overflow-y-auto">
                     {notifications.map(n => (
                       <div key={n.id} className={`p-3.5 hover:bg-muted/30 transition-colors ${!n.read ? 'bg-secondary/20' : ''}`}>
                         <span className="text-foreground leading-relaxed block text-xs">{n.msg}</span>
@@ -522,77 +523,10 @@ export default function App() {
           )}
 
           {activeTab === 'Support Tickets' && (
-            <div className="space-y-6">
-              <div>
-                <h1 className="text-2xl font-heading font-semibold tracking-tight">Worker Support Tickets</h1>
-                <p className="text-sm text-muted-foreground">Reconcile issues filed by digital workers, troubleshoot payouts, or reverse invalid bot penalties.</p>
-              </div>
-
-              <div className="bg-card rounded-2xl shadow-sm overflow-hidden">
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse">
-                    <thead>
-                      <tr className="bg-muted/40 border-none text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                        <th className="p-4">Ticket ID</th>
-                        <th className="p-4">Earner / Worker</th>
-                        <th className="p-4">Subject</th>
-                        <th className="p-4">Category</th>
-                        <th className="p-4">Message Log</th>
-                        <th className="p-4">Status</th>
-                        <th className="p-4 text-center">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border text-sm">
-                      {supportTickets.map(ticket => (
-                        <tr key={ticket.id} className="hover:bg-muted/20 transition-all font-sans font-medium text-foreground">
-                          <td className="p-4 font-mono text-xs font-semibold text-muted-foreground">
-                            {ticket.id}
-                          </td>
-                          <td className="p-4 font-semibold text-foreground">
-                            {ticket.workerName}
-                          </td>
-                          <td className="p-4 font-semibold text-foreground">
-                            {ticket.subject}
-                          </td>
-                          <td className="p-4">
-                            <span className="bg-muted px-2 py-0.5 rounded-full text-xs font-semibold">
-                              {ticket.category}
-                            </span>
-                          </td>
-                          <td className="p-4 text-muted-foreground max-w-xs truncate" title={ticket.message}>
-                            {ticket.message}
-                          </td>
-                          <td className="p-4">
-                            <span className={`inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full ${
-                              ticket.status === 'Open'
-                                ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/20'
-                                : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/20'
-                            }`}>
-                              {ticket.status}
-                            </span>
-                          </td>
-                          <td className="p-4 text-center">
-                            {ticket.status === 'Open' ? (
-                              <button
-                                onClick={() => handleResolveSupportTicket(ticket.id)}
-                                className="bg-primary hover:bg-primary/80 text-primary-foreground text-xs font-bold px-2.5 py-1.5 rounded-xl shadow-sm transition-all cursor-pointer"
-                              >
-                                Resolve Ticket
-                              </button>
-                            ) : (
-                              <span className="text-emerald-500 font-semibold inline-flex items-center gap-0.5 text-xs">
-                                <Check className="size-3.5" />
-                                Resolved
-                              </span>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
+            <SupportTickets
+              supportTickets={supportTickets as any}
+              onResolveTicket={handleResolveSupportTicket}
+            />
           )}
 
           {activeTab === 'Reports' && (
@@ -624,51 +558,11 @@ export default function App() {
           )}
 
           {activeTab === 'System Health' && (
-            <SystemHealthPanel />
+            <SystemHealth />
           )}
 
           {activeTab === 'API Logs' && (
-            <div className="space-y-6">
-              <div>
-                <h1 className="text-2xl font-heading font-semibold tracking-tight">API HTTP Request logs</h1>
-                <p className="text-sm text-muted-foreground">Monitor webhook payload callbacks and microservices API requests history.</p>
-              </div>
-
-              <div className="bg-card rounded-2xl shadow-sm overflow-hidden">
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse">
-                    <thead>
-                      <tr className="bg-muted/40 border-none text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                        <th className="p-4">HTTP Method</th>
-                        <th className="p-4">Endpoint</th>
-                        <th className="p-4 text-center">Status</th>
-                        <th className="p-4 text-right">Latency</th>
-                        <th className="p-4">IP Address</th>
-                        <th className="p-4">Timestamp</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border text-sm font-mono">
-                      {apiLogs.map(log => (
-                        <tr key={log.id} className="hover:bg-muted/20 transition-all">
-                          <td className="p-4 font-bold text-primary">{log.method}</td>
-                          <td className="p-4 font-semibold text-foreground">{log.endpoint}</td>
-                          <td className="p-4 text-center">
-                            <span className={`inline-flex items-center gap-1 text-xs font-bold px-2 py-0.5 rounded-full ${
-                              log.statusCode < 400 ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/20' : 'bg-rose-50 text-rose-700 dark:bg-rose-950/20'
-                            }`}>
-                              {log.statusCode}
-                            </span>
-                          </td>
-                          <td className="p-4 text-right text-muted-foreground">{log.latencyMs}ms</td>
-                          <td className="p-4 text-muted-foreground">{log.ipAddress}</td>
-                          <td className="p-4 text-muted-foreground font-sans">{new Date(log.timestamp).toLocaleString()}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
+            <ApiLogs apiLogs={apiLogs} />
           )}
 
           {activeTab === 'Queues' && (
@@ -740,56 +634,4 @@ export default function App() {
   );
 }
 
-function SystemHealthPanel() {
-  const [widget, setWidget] = useState<SystemHealthWidget | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
 
-  useEffect(() => {
-    let cancelled = false;
-    dashboardApi.widget('system_health')
-      .then(w => { if (!cancelled) setWidget(w); })
-      .catch(() => { if (!cancelled) setError('Could not load system health.'); })
-      .finally(() => { if (!cancelled) setLoading(false); });
-    return () => { cancelled = true; };
-  }, []);
-
-  const totalQueued = widget ? Object.values(widget.queue_depths).reduce((sum, n) => sum + n, 0) : 0;
-
-  return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-heading font-semibold tracking-tight">System Infrastructure Health</h1>
-        <p className="text-sm text-muted-foreground">Live queue depth, failed-job count, and webhook backlog straight off the database — the same widget the Queues page uses.</p>
-      </div>
-
-      {error && <div className="text-sm text-rose-500 font-semibold">{error}</div>}
-
-      {loading ? (
-        <div className="text-center py-8"><Loader2 className="size-5 animate-spin text-primary inline" /></div>
-      ) : widget && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 max-w-4xl font-sans">
-          <div className="bg-card rounded-2xl p-6 shadow-sm space-y-2">
-            <div className="flex justify-between items-center">
-              <span className="text-xs font-bold text-muted-foreground uppercase">Queued Jobs</span>
-              <span className="bg-emerald-50 text-emerald-700 dark:bg-emerald-950/20 text-xs px-2 py-0.5 rounded-full font-semibold">Live</span>
-            </div>
-            <div className="text-lg font-bold font-mono text-foreground">{totalQueued.toLocaleString()} jobs</div>
-          </div>
-          <div className={`rounded-2xl p-6 shadow-sm space-y-2 ${widget.failed_jobs > 0 ? 'bg-rose-50/40 dark:bg-rose-950/10' : 'bg-card'}`}>
-            <div className="flex justify-between items-center">
-              <span className={`text-xs font-bold uppercase ${widget.failed_jobs > 0 ? 'text-rose-600' : 'text-muted-foreground'}`}>Failed Jobs</span>
-            </div>
-            <div className={`text-lg font-bold font-mono ${widget.failed_jobs > 0 ? 'text-rose-600' : 'text-foreground'}`}>{widget.failed_jobs.toLocaleString()}</div>
-          </div>
-          <div className="bg-card rounded-2xl p-6 shadow-sm space-y-2">
-            <div className="flex justify-between items-center">
-              <span className="text-xs font-bold text-muted-foreground uppercase">Webhook Backlog</span>
-            </div>
-            <div className="text-lg font-bold font-mono text-foreground">{widget.webhook_backlog.toLocaleString()}</div>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}

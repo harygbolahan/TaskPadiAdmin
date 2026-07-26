@@ -6,6 +6,8 @@ export type BroadcastChannel = "PUSH" | "EMAIL" | "IN_APP"
 export interface Broadcast {
   uuid: string
   title: string
+  body?: string | null
+  message?: string | null
   status: BroadcastStatus
   channels: BroadcastChannel[]
   scheduled_at: string | null

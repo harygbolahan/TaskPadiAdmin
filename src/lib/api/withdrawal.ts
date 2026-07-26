@@ -67,10 +67,10 @@ function extractPageInfo(meta: Record<string, unknown>): PageInfo | null {
   }
 }
 
-function buildQuery(params: Record<string, string | number | boolean | undefined>): string {
+function buildQuery(params: Record<string, any>): string {
   const query = new URLSearchParams()
   for (const [key, value] of Object.entries(params)) {
-    if (value !== undefined && value !== "") query.set(key, String(value))
+    if (value !== undefined && value !== null && value !== "") query.set(key, String(value))
   }
   const suffix = query.toString()
   return suffix ? `?${suffix}` : ""

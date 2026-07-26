@@ -3,16 +3,18 @@ import {
   Check,
   X,
   RefreshCw,
-  Image as ImageIcon,
-  Link as LinkIcon,
   ZoomIn,
   CheckCircle2,
-  AlertTriangle,
   ClipboardList,
   ShieldCheck,
-  ShieldAlert,
-  Loader2
+  Loader2,
+  ChevronLeft,
+  ChevronRight,
+  Flame,
+  Zap,
+  RotateCcw
 } from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
 import type { AuditLog } from '../types/admin';
 import { ApiError } from '../lib/apiClient';
 import {
@@ -53,7 +55,8 @@ export default function SubmissionReview({ onAddAuditLog }: SubmissionReviewProp
   const [activeSub, setActiveSub] = useState<SubmissionDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState('');
-  const [claimConflict, setClaimConflict] = useState(false);
+  const [_claimConflict, setClaimConflict] = useState(false);
+  void _claimConflict;
   const [proofBlobs, setProofBlobs] = useState<Record<string, string>>({});
 
   const [zoomProof, setZoomProof] = useState<string | null>(null);
@@ -83,12 +86,11 @@ export default function SubmissionReview({ onAddAuditLog }: SubmissionReviewProp
       }
     }
     void load();
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, [refreshKey]);
 
-  // activeUuid is only null when the queue itself is empty, which renders an
-  // entirely different empty-state branch below — so there is nothing to
-  // reset here for a still-truthy queue.
   useEffect(() => {
     if (!activeUuid) return;
     let cancelled = false;
@@ -100,368 +102,372 @@ export default function SubmissionReview({ onAddAuditLog }: SubmissionReviewProp
         const detail = await submissionApi.show(uuid);
         if (cancelled) return;
         setActiveSub(detail);
+
         try {
           await submissionApi.claim(uuid);
-        } catch (err) {
-          if (!cancelled && err instanceof ApiError && err.status === 409) {
-            setClaimConflict(true);
+        } catch {
+          if (!cancelled) setClaimConflict(true);
+        }
+
+        const newBlobs: Record<string, string> = {};
+        for (const item of detail.proofs ?? []) {
+          if (item.kind === 'SCREENSHOT') {
+            try {
+              const blobUrl = await submissionApi.fetchProofBlob(uuid, item.uuid);
+              newBlobs[item.uuid] = blobUrl;
+            } catch {
+              // fallback handling
+            }
           }
         }
+        if (!cancelled) setProofBlobs(newBlobs);
       } catch (err) {
         if (!cancelled) setDetailError(errorMessage(err));
       } finally {
         if (!cancelled) setDetailLoading(false);
       }
     }
-    void load(activeUuid);
-    return () => { cancelled = true; };
-  }, [activeUuid]);
 
-  useEffect(() => {
-    if (!activeSub?.proofs) return;
-    let cancelled = false;
-    const urls: string[] = [];
-    async function loadProofs() {
-      for (const proof of activeSub!.proofs!) {
-        if (!proof.has_screenshot) continue;
-        try {
-          const url = await submissionApi.fetchProofBlob(activeSub!.uuid, proof.uuid);
-          if (cancelled) { URL.revokeObjectURL(url); continue; }
-          urls.push(url);
-          setProofBlobs(prev => ({ ...prev, [proof.uuid]: url }));
-        } catch {
-          // proof preview failure is non-fatal
-        }
-      }
-    }
-    void loadProofs();
+    void load(activeUuid);
     return () => {
       cancelled = true;
-      urls.forEach(u => URL.revokeObjectURL(u));
+      void submissionApi.release(activeUuid).catch(() => {});
     };
-  }, [activeSub]);
+  }, [activeUuid]);
 
-  function advance() {
+  function advanceQueue(approved: boolean, detailsStr: string) {
+    onAddAuditLog({
+      id: generateAuditId(),
+      action: approved ? 'Approve Submission' : 'Reject/Escalate Submission',
+      details: detailsStr,
+      adminName: 'Super Admin',
+      timestamp: new Date().toISOString(),
+      status: approved ? 'Success' : 'Warning',
+    });
+
+    setSuccessMsg(approved ? 'Submission Approved ✓' : 'Submission Processed');
+    setTimeout(() => setSuccessMsg(''), 2500);
+
+    const remaining = queue.filter((_, idx) => idx !== activeIndex);
+    setQueue(remaining);
     setActionType(null);
     setReviewNote('');
-    setQueue(prev => prev.filter(s => s.uuid !== activeUuid));
-    setActiveIndex(idx => Math.min(idx, Math.max(0, queue.length - 2)));
+
+    if (activeIndex >= remaining.length) {
+      setActiveIndex(Math.max(0, remaining.length - 1));
+    }
   }
 
   async function handleApprove() {
     if (!activeSub) return;
     setActionBusy(true);
-    setDetailError('');
     try {
       await submissionApi.approve(activeSub.uuid);
-      onAddAuditLog({
-        id: generateAuditId(),
-        action: 'Approve Submission',
-        details: `Approved task submission ${activeSub.uuid} from worker ${activeSub.worker?.name ?? 'unknown'}.`,
-        adminName: 'Super Admin',
-        timestamp: new Date().toISOString(),
-        status: 'Success'
-      });
-      setSuccessMsg(`Submission ${activeSub.uuid.slice(0, 8)} APPROVED successfully.`);
-      advance();
+      advanceQueue(true, `Approved submission ${activeSub.uuid} for task "${activeSub.task?.title ?? 'Unknown'}".`);
     } catch (err) {
       setDetailError(errorMessage(err));
     } finally {
       setActionBusy(false);
-      setTimeout(() => setSuccessMsg(''), 3000);
     }
   }
 
-  async function handleReject() {
-    if (!activeSub || !reviewNote.trim()) return;
+  async function handleRejectOrEscalate() {
+    if (!activeSub || !actionType) return;
     setActionBusy(true);
-    setDetailError('');
     try {
-      await submissionApi.reject(activeSub.uuid, reasonCode, reviewNote.trim());
-      onAddAuditLog({
-        id: generateAuditId(),
-        action: 'Reject Submission',
-        details: `Rejected task submission ${activeSub.uuid} from worker ${activeSub.worker?.name ?? 'unknown'}. Reason: ${reasonCode} — ${reviewNote}`,
-        adminName: 'Super Admin',
-        timestamp: new Date().toISOString(),
-        status: 'Warning'
-      });
-      setSuccessMsg(`Submission ${activeSub.uuid.slice(0, 8)} REJECTED.`);
-      advance();
+      if (actionType === 'reject') {
+        await submissionApi.reject(activeSub.uuid, {
+          rejection_reason_code: reasonCode,
+          review_note: reviewNote.trim() || undefined,
+        });
+        advanceQueue(false, `Rejected submission ${activeSub.uuid} (${reasonCode}).`);
+      } else {
+        await submissionApi.escalate(activeSub.uuid, reviewNote.trim() || '');
+        advanceQueue(false, `Escalated submission ${activeSub.uuid}.`);
+      }
     } catch (err) {
       setDetailError(errorMessage(err));
     } finally {
       setActionBusy(false);
-      setTimeout(() => setSuccessMsg(''), 3000);
-    }
-  }
-
-  async function handleEscalate() {
-    if (!activeSub || !reviewNote.trim()) return;
-    setActionBusy(true);
-    setDetailError('');
-    try {
-      await submissionApi.escalate(activeSub.uuid, reviewNote.trim());
-      onAddAuditLog({
-        id: generateAuditId(),
-        action: 'Escalate Submission',
-        details: `Escalated task submission ${activeSub.uuid} to the risk team. Reason: ${reviewNote}`,
-        adminName: 'Super Admin',
-        timestamp: new Date().toISOString(),
-        status: 'Warning'
-      });
-      setSuccessMsg(`Escalated ${activeSub.uuid.slice(0, 8)} to the risk team.`);
-      advance();
-    } catch (err) {
-      setDetailError(errorMessage(err));
-    } finally {
-      setActionBusy(false);
-      setTimeout(() => setSuccessMsg(''), 3000);
     }
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+    <div className="space-y-6 font-sans max-w-7xl mx-auto pb-12">
+      {/* Top Header */}
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-heading font-semibold tracking-tight">Interactive Submission Audit Station</h1>
-          <p className="text-sm text-muted-foreground">Perform step-by-step human verification, inspect image/text proofs, and moderate payouts.</p>
+          <div className="flex items-center gap-2">
+            <h1 className="text-2xl sm:text-3xl font-heading font-bold tracking-tight text-foreground">Fast-Track Submission Review</h1>
+            <span className="bg-primary/10 text-primary text-xs font-bold px-2.5 py-1 rounded-full border border-primary/20 flex items-center gap-1">
+              <Zap className="size-3 text-primary" /> {queue.length} In Queue
+            </span>
+          </div>
+          <p className="text-sm text-muted-foreground mt-0.5">
+            Rapid sequential review console for pending task proof submissions.
+          </p>
         </div>
-        <div className="bg-secondary text-primary border-none text-sm rounded-xl px-3 py-1.5 font-medium flex items-center gap-1.5">
-          <ClipboardList className="size-3.5" />
-          <span>Queue Count: <strong>{queue.length} pending reviews</strong></span>
+
+        <button
+          onClick={() => setRefreshKey((k) => k + 1)}
+          className="bg-card hover:bg-muted text-foreground text-xs sm:text-sm font-bold px-3.5 py-2 rounded-xl border border-border/50 transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
+        >
+          <RefreshCw className="size-4" /> Refresh Queue
+        </button>
+      </div>
+
+      {/* KPI Metric Telemetry */}
+      <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
+        <div className="bg-card rounded-2xl p-4 sm:p-5 shadow-sm border border-border/40 flex items-center gap-3.5 transition-all hover:shadow-md">
+          <div className="size-11 rounded-2xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+            <ClipboardList className="size-5" />
+          </div>
+          <div className="min-w-0">
+            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">Remaining Queue</span>
+            <span className="text-xl sm:text-2xl font-bold font-mono text-amber-600 dark:text-amber-400 leading-tight">
+              {queue.length}
+            </span>
+          </div>
+        </div>
+
+        <div className="bg-card rounded-2xl p-4 sm:p-5 shadow-sm border border-border/40 flex items-center gap-3.5 transition-all hover:shadow-md">
+          <div className="size-11 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+            <Flame className="size-5" />
+          </div>
+          <div className="min-w-0">
+            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">Active Queue Index</span>
+            <span className="text-xl sm:text-2xl font-bold font-mono text-foreground leading-tight">
+              {queue.length > 0 ? activeIndex + 1 : 0} / {queue.length}
+            </span>
+          </div>
+        </div>
+
+        <div className="bg-card rounded-2xl p-4 sm:p-5 shadow-sm border border-border/40 flex items-center gap-3.5 transition-all hover:shadow-md col-span-2 lg:col-span-1">
+          <div className="size-11 rounded-2xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+            <ShieldCheck className="size-5" />
+          </div>
+          <div className="min-w-0">
+            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">Moderation Speed</span>
+            <span className="text-xl sm:text-2xl font-bold font-mono text-emerald-600 dark:text-emerald-400 leading-tight">
+              Fast-Track
+            </span>
+          </div>
         </div>
       </div>
 
       {successMsg && (
-        <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl p-3 text-sm font-semibold animate-fade-in flex items-center gap-1.5">
-          <CheckCircle2 className="size-4 text-emerald-600" />
+        <div className="bg-emerald-50/90 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 p-3.5 rounded-2xl text-sm font-bold text-center border border-emerald-200">
           {successMsg}
         </div>
       )}
 
-      {queueError && <div className="text-sm text-rose-500 font-semibold">{queueError}</div>}
-
+      {/* Main Review Console */}
       {queueLoading ? (
-        <div className="flex justify-center py-16"><Loader2 className="size-6 animate-spin text-primary" /></div>
+        <div className="flex flex-col items-center justify-center py-20 gap-3">
+          <Loader2 className="size-8 animate-spin text-primary" />
+          <span className="text-sm font-medium text-muted-foreground">Loading review queue...</span>
+        </div>
+      ) : queueError ? (
+        <div className="bg-rose-50 text-rose-600 p-4 rounded-2xl text-sm font-semibold">{queueError}</div>
       ) : queue.length === 0 ? (
-        <div className="bg-card rounded-2xl p-12 text-center shadow-sm max-w-xl mx-auto space-y-3">
-          <ShieldCheck className="size-12 text-emerald-500 mx-auto" />
-          <h3 className="font-heading font-semibold text-foreground">Verification Queue Clear</h3>
-          <p className="text-sm text-muted-foreground leading-relaxed">
-            All worker submissions have been moderated. Check back later!
+        <div className="bg-card rounded-2xl p-12 text-center border border-border/40 shadow-sm space-y-4 max-w-md mx-auto">
+          <CheckCircle2 className="size-12 text-emerald-500 mx-auto" />
+          <h3 className="text-lg font-heading font-bold text-foreground">All Catch Up!</h3>
+          <p className="text-xs text-muted-foreground">
+            No pending submissions remaining in the review queue. Excellent work!
           </p>
-          <button onClick={() => setRefreshKey(k => k + 1)} className="text-sm font-semibold text-primary hover:underline border-none bg-transparent cursor-pointer">
-            Refresh queue
+          <button
+            onClick={() => setRefreshKey((k) => k + 1)}
+            className="inline-flex items-center gap-1.5 text-xs font-bold text-primary bg-primary/10 hover:bg-primary/20 px-4 py-2.5 rounded-xl transition-all cursor-pointer border-none"
+          >
+            <RotateCcw className="size-4" /> Check For New Queue
           </button>
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Left Column: Proof & Inspection Card (7 cols) */}
+          <div className="lg:col-span-7 bg-card rounded-2xl p-5 shadow-sm border border-border/40 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="font-heading font-bold text-xs text-muted-foreground uppercase tracking-wider">
+                Submitted Proof Inspection
+              </h3>
 
-          {/* Queue selector list sidebar */}
-          <div className="lg:col-span-4 bg-card rounded-2xl shadow-sm overflow-hidden h-[600px] flex flex-col">
-            <div className="p-4 bg-muted/20">
-              <h3 className="font-heading font-semibold text-xs text-muted-foreground uppercase tracking-wider">Verification Queue</h3>
-            </div>
-            <div className="flex-1 overflow-y-auto divide-y divide-border">
-              {queue.map((sub, idx) => (
-                <div
-                  key={sub.uuid}
-                  onClick={() => { setActiveIndex(idx); setActionType(null); setReviewNote(''); }}
-                  className={`p-4 cursor-pointer hover:bg-muted/30 transition-all text-sm space-y-2 ${
-                    activeIndex === idx ? 'bg-secondary/40 border-l-4 border-primary' : ''
-                  }`}
+              {/* Queue Controls */}
+              <div className="flex items-center gap-2">
+                <button
+                  disabled={activeIndex === 0}
+                  onClick={() => setActiveIndex((i) => Math.max(0, i - 1))}
+                  className="p-1.5 rounded-lg bg-muted/60 text-foreground hover:bg-muted disabled:opacity-40 transition-colors cursor-pointer"
                 >
-                  <div className="flex justify-between font-mono">
-                    <span className="font-semibold text-muted-foreground">{sub.uuid.slice(0, 8)}</span>
-                    <span className="text-muted-foreground">{sub.submitted_at ? new Date(sub.submitted_at).toLocaleTimeString() : ''}</span>
-                  </div>
-                  <div>
-                    <span className="font-bold text-foreground block truncate">{sub.task?.title}</span>
-                    <span className="text-muted-foreground block truncate">Worker: {sub.worker?.name}</span>
-                  </div>
-                  {sub.flags.length > 0 && (
-                    <span className="inline-flex items-center gap-1 text-xs font-bold text-rose-600">
-                      <ShieldAlert className="size-3" /> {sub.flags.length} flag{sub.flags.length > 1 ? 's' : ''}
-                    </span>
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Verification Workspace */}
-          <div className="lg:col-span-8 bg-card rounded-2xl shadow-sm flex flex-col overflow-hidden h-[600px] justify-between">
-            <div className="px-6 py-4 bg-muted/20 flex items-center justify-between">
-              <div>
-                <span className="text-sm text-muted-foreground font-mono">VERIFICATION TERMINAL</span>
-                <h3 className="text-sm font-heading font-bold text-foreground mt-0.5">{activeSub?.task?.title ?? '—'}</h3>
+                  <ChevronLeft className="size-4" />
+                </button>
+                <span className="text-xs font-mono text-muted-foreground font-bold">
+                  {activeIndex + 1} of {queue.length}
+                </span>
+                <button
+                  disabled={activeIndex >= queue.length - 1}
+                  onClick={() => setActiveIndex((i) => Math.min(queue.length - 1, i + 1))}
+                  className="p-1.5 rounded-lg bg-muted/60 text-foreground hover:bg-muted disabled:opacity-40 transition-colors cursor-pointer"
+                >
+                  <ChevronRight className="size-4" />
+                </button>
               </div>
-              <span className="bg-primary/10 text-primary border border-primary/20 text-xs font-bold px-2 py-0.5 rounded uppercase">
-                Active Audit
-              </span>
             </div>
 
             {detailLoading ? (
-              <div className="flex-1 flex items-center justify-center"><Loader2 className="size-6 animate-spin text-primary" /></div>
+              <div className="flex flex-col items-center justify-center py-20 gap-3">
+                <Loader2 className="size-8 animate-spin text-primary" />
+                <span className="text-xs text-muted-foreground">Loading proof files...</span>
+              </div>
             ) : detailError ? (
-              <div className="flex-1 flex items-center justify-center text-sm text-rose-500 font-semibold p-6">{detailError}</div>
-            ) : activeSub && (
+              <div className="bg-rose-50 text-rose-600 p-4 rounded-2xl text-xs font-semibold">{detailError}</div>
+            ) : activeSub ? (
+              <div className="space-y-4">
+                {(activeSub.proofs ?? []).map((item) => (
+                  <div key={item.uuid} className="rounded-2xl p-4 bg-muted/20 border border-border/30 space-y-2">
+                    <span className="text-xs font-bold text-foreground block">{item.text_value ?? item.url_value ?? item.uuid}</span>
+
+                    {item.has_screenshot ? (
+                      proofBlobs[item.uuid] ? (
+                        <div className="relative rounded-xl overflow-hidden bg-slate-950 min-h-[260px] max-h-[460px] flex items-center justify-center p-2">
+                          <img
+                            src={proofBlobs[item.uuid]}
+                            alt={item.text_value ?? item.uuid}
+                            className="max-h-[440px] max-w-full object-contain rounded-lg cursor-pointer"
+                            onClick={() => setZoomProof(proofBlobs[item.uuid])}
+                          />
+                          <button
+                            onClick={() => setZoomProof(proofBlobs[item.uuid])}
+                            className="absolute top-2 right-2 bg-slate-950/70 p-1.5 rounded-lg text-white hover:bg-slate-950 transition-colors"
+                            title="Zoom image"
+                          >
+                            <ZoomIn className="size-4" />
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="p-6 bg-muted/40 rounded-xl text-xs text-muted-foreground text-center">
+                          Proof image preview unavailable.
+                        </div>
+                      )
+                    ) : item.kind === 'URL' || item.kind === 'TEXT' ? (
+                      <div className="p-3 bg-card rounded-xl text-xs font-mono break-all text-foreground border border-border/30">
+                        {item.url_value ?? item.text_value}
+                      </div>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+            ) : null}
+          </div>
+
+          {/* Right Column: Task Metadata & Moderation Actions (5 cols) */}
+          <div className="lg:col-span-5 space-y-4">
+            {activeSub && (
               <>
-                <div className="flex-1 overflow-y-auto p-6 grid grid-cols-1 md:grid-cols-2 gap-6 divide-y md:divide-y-0 md:divide-x divide-border">
-                  {/* Left: submission details */}
-                  <div className="space-y-4 pr-0 md:pr-4">
-                    <div>
-                      <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">Attempt</span>
-                      <span className="text-sm font-mono text-foreground">#{activeSub.attempt_number}</span>
-                    </div>
-
-                    <div>
-                      <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">Review SLA</span>
-                      <span className="text-sm text-foreground">{activeSub.review_sla_at ? new Date(activeSub.review_sla_at).toLocaleString() : '—'}</span>
-                    </div>
-
-                    {activeSub.flags.length > 0 && (
-                      <div className="space-y-1">
-                        <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">Reviewer Flags</span>
-                        <div className="border-none rounded-xl bg-card p-3 text-sm text-muted-foreground space-y-1">
-                          {activeSub.flags.map((f, idx) => (
-                            <div key={idx} className="flex items-start gap-1.5">
-                              <ShieldAlert className="size-3.5 text-rose-500 shrink-0 mt-0.5" />
-                              <span className="font-semibold text-rose-600">{f.rule_code}</span>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    {claimConflict && (
-                      <div className="p-3 bg-amber-50 dark:bg-amber-950/20 border border-amber-200 rounded-xl text-sm font-semibold text-amber-800 dark:text-amber-400 flex items-center gap-2">
-                        <AlertTriangle className="size-4 shrink-0" />
-                        Already claimed by another reviewer — view only.
-                      </div>
-                    )}
+                <div className="bg-card rounded-2xl p-5 shadow-sm border border-border/40 space-y-4">
+                  <div className="space-y-1">
+                    <span className="text-[10px] font-bold text-primary uppercase tracking-wider block font-mono">
+                      {activeSub.task?.type ?? ''}
+                    </span>
+                    <h2 className="font-heading font-bold text-base text-foreground leading-snug">{activeSub.task?.title ?? '—'}</h2>
+                    <span className="text-xs text-muted-foreground font-mono block">Submission #{activeSub.uuid.slice(0, 8)}</span>
                   </div>
 
-                  {/* Right: proof */}
-                  <div className="space-y-4 pl-0 md:pl-6 pt-6 md:pt-0">
-                    <div className="flex justify-between items-center border-b border-border/50 pb-2">
-                      <span className="font-semibold text-sm text-foreground">{activeSub.worker?.name}</span>
-                      <span className="text-sm text-muted-foreground font-mono">{activeSub.worker?.uuid.slice(0, 8)}</span>
+                  <div className="grid grid-cols-2 gap-2 bg-muted/20 p-3 rounded-xl text-xs">
+                    <div>
+                      <span className="text-muted-foreground block text-[10px] uppercase font-semibold">Earner Email</span>
+                      <span className="font-bold text-foreground truncate block mt-0.5">{activeSub.worker?.email ?? activeSub.worker?.name ?? '—'}</span>
                     </div>
-
-                    <div className="space-y-3 text-sm">
-                      {(activeSub.proofs ?? []).length === 0 && (
-                        <span className="text-sm text-muted-foreground">No proof items on this submission.</span>
-                      )}
-                      {(activeSub.proofs ?? []).map(proof => (
-                        <div key={proof.uuid} className="space-y-1">
-                          <span className="text-xs font-semibold text-muted-foreground uppercase flex items-center gap-1">
-                            {proof.kind === 'SCREENSHOT' && <ImageIcon className="size-3" />}
-                            {proof.kind === 'URL' && <LinkIcon className="size-3" />}
-                            {proof.kind}
-                          </span>
-                          {proof.kind === 'TEXT' && <p className="text-sm text-foreground">{proof.text_value}</p>}
-                          {proof.kind === 'URL' && (
-                            <a href={proof.url_value ?? '#'} target="_blank" rel="noreferrer" className="text-primary hover:underline font-mono text-sm block truncate">
-                              {proof.url_value}
-                            </a>
-                          )}
-                          {proof.kind === 'SCREENSHOT' && (
-                            proofBlobs[proof.uuid] ? (
-                              <div
-                                onClick={() => setZoomProof(proofBlobs[proof.uuid])}
-                                className="relative border-none rounded-xl overflow-hidden h-40 bg-slate-900 flex items-center justify-center cursor-zoom-in"
-                              >
-                                <img src={proofBlobs[proof.uuid]} alt="" className="max-h-full max-w-full object-contain" />
-                                <div className="absolute inset-0 bg-slate-950/40 opacity-0 hover:opacity-100 transition-opacity flex items-center justify-center text-white text-sm gap-1">
-                                  <ZoomIn className="size-3.5" />
-                                  Zoom Proof
-                                </div>
-                              </div>
-                            ) : (
-                              <div className="h-24 flex items-center justify-center text-muted-foreground">
-                                <Loader2 className="size-4 animate-spin" />
-                              </div>
-                            )
-                          )}
-                        </div>
-                      ))}
+                    <div>
+                      <span className="text-muted-foreground block text-[10px] uppercase font-semibold">Reward</span>
+                      <span className="font-bold font-mono text-emerald-600 dark:text-emerald-400 block mt-0.5">
+                        {activeSub.task?.reward_amount?.formatted ?? activeSub.reward_posted?.formatted ?? '—'}
+                      </span>
                     </div>
                   </div>
+
+                  {activeSub.task?.instructions && (
+                    <div className="bg-muted/10 p-3 rounded-xl text-xs space-y-1 border border-border/20">
+                      <span className="text-[10px] font-bold text-muted-foreground uppercase">Instructions</span>
+                      <p className="text-muted-foreground line-clamp-3">{activeSub.task?.instructions}</p>
+                    </div>
+                  )}
                 </div>
 
-                {/* Action form */}
-                {actionType && (
-                  <div className="px-6 py-4 bg-slate-50 dark:bg-slate-900/50 space-y-3 animate-slide-up">
-                    <div className="flex items-center justify-between">
-                      <h4 className="text-sm font-bold text-foreground">
-                        {actionType === 'reject' ? 'Provide Rejection Reason' : 'Escalate to Risk Team'}
-                      </h4>
-                      <button onClick={() => { setActionType(null); setReviewNote(''); }} className="text-sm text-muted-foreground hover:text-foreground border-none bg-transparent cursor-pointer">
-                        Cancel
-                      </button>
-                    </div>
-                    {actionType === 'reject' && (
-                      <select
-                        value={reasonCode}
-                        onChange={(e) => setReasonCode(e.target.value as RejectionReasonCode)}
-                        className="w-full border-none px-3 py-2 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45"
-                      >
-                        {REJECTION_REASONS.map(r => <option key={r.value} value={r.value}>{r.label}</option>)}
-                      </select>
-                    )}
-                    <textarea
-                      placeholder={actionType === 'reject' ? 'e.g. Screenshot uploaded is blank...' : 'Reason for escalating to the risk team...'}
-                      rows={2}
-                      value={reviewNote}
-                      onChange={(e) => setReviewNote(e.target.value)}
-                      className="w-full border-none p-2.5 rounded text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45"
-                    />
-                    <div className="flex justify-end">
-                      <button
-                        onClick={() => void (actionType === 'reject' ? handleReject() : handleEscalate())}
-                        disabled={actionBusy || !reviewNote.trim()}
-                        className={`text-sm font-bold px-4 py-2 rounded-xl text-white disabled:opacity-40 border-none cursor-pointer flex items-center gap-1.5 ${
-                          actionType === 'reject' ? 'bg-rose-600' : 'bg-amber-500'
-                        }`}
-                      >
-                        {actionBusy && <Loader2 className="size-3.5 animate-spin" />}
-                        Submit
-                      </button>
-                    </div>
-                  </div>
-                )}
+                {/* Moderation Actions Card */}
+                <div className="bg-card rounded-2xl p-5 shadow-sm border border-border/40 space-y-4">
+                  <h3 className="font-heading font-bold text-xs text-muted-foreground uppercase tracking-wider">
+                    Moderation Decision
+                  </h3>
 
-                {/* Footer actions */}
-                <div className="px-6 py-4 bg-muted/20 flex gap-3">
-                  {!actionType && !claimConflict && (
-                    <>
+                  {actionType ? (
+                    <div className="space-y-3 bg-muted/20 p-4 rounded-2xl border border-border/30">
+                      {actionType === 'reject' && (
+                        <div>
+                          <label className="text-[10px] font-bold text-muted-foreground uppercase block mb-1">Rejection Reason</label>
+                          <select
+                            value={reasonCode}
+                            onChange={(e) => setReasonCode(e.target.value as RejectionReasonCode)}
+                            className="w-full px-3 py-2 rounded-xl text-xs sm:text-sm bg-card text-foreground border-none cursor-pointer"
+                          >
+                            {REJECTION_REASONS.map((r) => (
+                              <option key={r.value} value={r.value}>
+                                {r.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
+
+                      <div>
+                        <label className="text-[10px] font-bold text-muted-foreground uppercase block mb-1">Review Note</label>
+                        <textarea
+                          rows={2}
+                          placeholder="Note for audit log..."
+                          value={reviewNote}
+                          onChange={(e) => setReviewNote(e.target.value)}
+                          className="w-full p-2.5 rounded-xl text-xs sm:text-sm bg-card text-foreground border-none resize-none"
+                        />
+                      </div>
+
+                      <div className="flex gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setActionType(null)}
+                          className="flex-1 bg-muted text-foreground text-xs font-bold py-2 rounded-xl border-none cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          disabled={actionBusy}
+                          onClick={() => void handleRejectOrEscalate()}
+                          className="flex-1 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold py-2 rounded-xl border-none cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-40"
+                        >
+                          {actionBusy && <Loader2 className="size-3.5 animate-spin" />}
+                          Confirm
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <button
                         onClick={() => void handleApprove()}
                         disabled={actionBusy}
-                        className="flex-1 bg-primary hover:bg-primary/80 text-primary-foreground text-center py-2.5 text-sm font-bold rounded-xl shadow-sm transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 border-none"
+                        className="bg-primary hover:bg-primary/90 text-primary-foreground font-bold py-3 px-4 rounded-xl shadow-xs transition-all cursor-pointer border-none flex items-center justify-center gap-2 text-xs sm:text-sm disabled:opacity-40"
                       >
                         {actionBusy ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}
-                        Approve Submission
+                        Approve & Next
                       </button>
+
                       <button
                         onClick={() => setActionType('reject')}
-                        disabled={actionBusy}
-                        className="flex-1 bg-card hover:bg-rose-50 border-none text-rose-600 text-center py-2.5 text-sm font-semibold rounded-xl transition-all flex items-center justify-center gap-1.5 dark:hover:bg-rose-950/20 cursor-pointer disabled:opacity-40"
+                        className="bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 font-bold py-3 px-4 rounded-xl border border-rose-500/20 transition-all cursor-pointer flex items-center justify-center gap-2 text-xs sm:text-sm"
                       >
                         <X className="size-4" />
-                        Reject Claim
+                        Reject & Next
                       </button>
-                      <button
-                        onClick={() => setActionType('escalate')}
-                        disabled={actionBusy}
-                        className="flex-1 bg-card hover:bg-amber-50 border-none text-amber-600 text-center py-2.5 text-sm font-semibold rounded-xl transition-all flex items-center justify-center gap-1.5 dark:hover:bg-amber-950/20 cursor-pointer disabled:opacity-40"
-                      >
-                        <RefreshCw className="size-4" />
-                        Escalate
-                      </button>
-                    </>
+                    </div>
                   )}
                 </div>
               </>
@@ -470,17 +476,35 @@ export default function SubmissionReview({ onAddAuditLog }: SubmissionReviewProp
         </div>
       )}
 
-      {/* Lightbox zoom */}
-      {zoomProof && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/80 p-4" onClick={() => setZoomProof(null)}>
-          <div className="relative max-w-5xl max-h-[90vh]">
-            <img src={zoomProof} alt="" className="max-w-full max-h-[90vh] object-contain rounded-xl border border-slate-800" />
-            <button onClick={() => setZoomProof(null)} className="absolute top-4 right-4 bg-slate-900/60 p-2 rounded-full text-white border border-slate-700">
-              <X className="size-4" />
-            </button>
+      {/* Image Zoom Modal */}
+      <AnimatePresence>
+        {zoomProof && (
+          <div className="fixed inset-0 z-50 overflow-hidden flex items-center justify-center p-4">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="absolute inset-0 bg-slate-950/80 backdrop-blur-md"
+              onClick={() => setZoomProof(null)}
+            />
+
+            <motion.div
+              initial={{ scale: 0.9, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.9, opacity: 0 }}
+              className="relative max-w-4xl max-h-[90vh] z-10 p-2 bg-card rounded-2xl border border-border/40 shadow-2xl overflow-hidden flex items-center justify-center"
+            >
+              <img src={zoomProof} alt="Proof Full Screen" className="max-h-[85vh] max-w-full object-contain rounded-xl" />
+              <button
+                onClick={() => setZoomProof(null)}
+                className="absolute top-4 right-4 bg-slate-950/80 text-white p-2 rounded-full hover:bg-slate-950 transition-colors cursor-pointer"
+              >
+                <X className="size-5" />
+              </button>
+            </motion.div>
           </div>
-        </div>
-      )}
+        )}
+      </AnimatePresence>
     </div>
   );
 }

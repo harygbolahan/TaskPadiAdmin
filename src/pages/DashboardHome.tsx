@@ -14,7 +14,7 @@ import {
   ShieldAlert,
   ListChecks
 } from 'lucide-react';
-import { motion } from 'framer-motion';
+import { motion, type Variants } from 'framer-motion';
 import TrendChart from '../components/TrendChart';
 import { dashboardApi, type DashboardWidgets } from '../lib/api/dashboard';
 import { workerApi, type WorkerListItem } from '../lib/api/worker';
@@ -135,7 +135,7 @@ export default function DashboardHome({ setActiveTab }: DashboardHomeProps) {
     return `${Math.floor(mins / 60)}h`;
   };
 
-  const containerVariants = {
+  const containerVariants: Variants = {
     hidden: { opacity: 0, y: 15 },
     visible: {
       opacity: 1,
@@ -144,7 +144,7 @@ export default function DashboardHome({ setActiveTab }: DashboardHomeProps) {
     }
   };
 
-  const itemVariants = {
+  const itemVariants: Variants = {
     hidden: { opacity: 0, y: 12 },
     visible: { opacity: 1, y: 0, transition: { duration: 0.35, ease: "easeOut" } }
   };
@@ -280,26 +280,27 @@ export default function DashboardHome({ setActiveTab }: DashboardHomeProps) {
               <div key={idx} className="bg-card rounded-2xl p-6 shadow-sm h-38 animate-pulse" />
             );
           }
-          const Icon = card.icon;
-          const Wrapper = card.onClick ? motion.button : motion.div;
+          const typedCard = card as typeof widgetCards[number];
+          const Icon = typedCard.icon;
+          const Wrapper = typedCard.onClick ? motion.button : motion.div;
           return (
             <Wrapper
-              key={card.key}
+              key={typedCard.key}
               variants={itemVariants}
-              onClick={card.onClick}
-              whileHover={card.onClick ? { y: -4 } : undefined}
+              onClick={typedCard.onClick}
+              whileHover={typedCard.onClick ? { y: -4 } : undefined}
               transition={{ type: "spring", stiffness: 400, damping: 25 }}
-              className={`text-left bg-card rounded-2xl p-6 shadow-sm flex flex-col justify-between transition-colors duration-200 ${card.onClick ? 'cursor-pointer' : ''}`}
+              className={`text-left bg-card rounded-2xl p-6 shadow-sm flex flex-col justify-between transition-colors duration-200 ${typedCard.onClick ? 'cursor-pointer' : ''}`}
             >
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">{card.label}</span>
-                <div className={`p-2.5 rounded-xl shrink-0 ${accentClasses[card.accent]}`}>
+                <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">{typedCard.label}</span>
+                <div className={`p-2.5 rounded-xl shrink-0 ${accentClasses[typedCard.accent]}`}>
                   <Icon className="size-4.5" />
                 </div>
               </div>
               <div className="mt-4">
-                <span className="text-2xl font-bold tracking-tight font-heading">{card.value}</span>
-                <p className="text-sm text-muted-foreground mt-2">{card.detail}</p>
+                <span className="text-2xl font-bold tracking-tight font-heading">{typedCard.value}</span>
+                <p className="text-sm text-muted-foreground mt-2">{typedCard.detail}</p>
               </div>
             </Wrapper>
           );

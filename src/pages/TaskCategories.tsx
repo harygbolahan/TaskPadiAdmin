@@ -1,12 +1,19 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useMemo } from 'react';
 import {
   FolderPlus,
   Search,
   Edit2,
   Ban,
   RotateCcw,
-  Loader2
+  Loader2,
+  X,
+  LayoutGrid,
+  List,
+  FolderOpen,
+  CheckCircle2,
+  XCircle
 } from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
 import type { AuditLog } from '../types/admin';
 import { ApiError } from '../lib/apiClient';
 import { taskCategoryApi, type TaskCategory } from '../lib/api/taskCategory';
@@ -21,7 +28,10 @@ function errorMessage(err: unknown): string {
 }
 
 function slugify(name: string): string {
-  return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/(^-|-$)/g, '');
 }
 
 export default function TaskCategories({ onAddAuditLog }: TaskCategoriesProps) {
@@ -29,6 +39,7 @@ export default function TaskCategories({ onAddAuditLog }: TaskCategoriesProps) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
+  const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards');
 
   const [modalMode, setModalMode] = useState<'create' | 'edit' | null>(null);
   const [editingUuid, setEditingUuid] = useState<string | null>(null);
@@ -41,7 +52,7 @@ export default function TaskCategories({ onAddAuditLog }: TaskCategoriesProps) {
   const [formBusy, setFormBusy] = useState(false);
 
   const [actionBusyUuid, setActionBusyUuid] = useState<string | null>(null);
-
+  const [actionMessage, setActionMessage] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
@@ -59,7 +70,9 @@ export default function TaskCategories({ onAddAuditLog }: TaskCategoriesProps) {
       }
     }
     void load();
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, [refreshKey]);
 
   function openCreate() {
@@ -97,289 +110,478 @@ export default function TaskCategories({ onAddAuditLog }: TaskCategoriesProps) {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setFormError('');
-
-    if (!formName.trim()) { setFormError('Category name is required'); return; }
-    if (!formSlug.trim()) { setFormError('Slug is required'); return; }
+    if (!formName.trim()) return setFormError('Category name is required.');
+    if (!formSlug.trim()) return setFormError('Slug is required.');
 
     setFormBusy(true);
     try {
-      const payload = {
-        name: formName.trim(),
-        slug: formSlug.trim(),
-        icon: formIcon.trim() || null,
-        sort_order: formSortOrder.trim() ? Number(formSortOrder) : undefined,
-      };
-
       if (modalMode === 'create') {
-        await taskCategoryApi.create(payload);
+        const created = await taskCategoryApi.create({
+          name: formName.trim(),
+          slug: formSlug.trim(),
+          icon: formIcon.trim() || undefined,
+          sort_order: formSortOrder ? parseInt(formSortOrder, 10) : undefined,
+        });
         onAddAuditLog({
           id: `AUD-${Math.floor(1000 + Math.random() * 9000)}`,
           action: 'Create Task Category',
-          details: `Created task category: "${payload.name}" (${payload.slug})`,
+          details: `Created category "${created.name}" (${created.uuid}).`,
           adminName: 'Super Admin',
           timestamp: new Date().toISOString(),
-          status: 'Success'
+          status: 'Success',
         });
-      } else if (editingUuid) {
-        await taskCategoryApi.update(editingUuid, payload);
+        setActionMessage(`Category "${created.name}" created.`);
+      } else if (modalMode === 'edit' && editingUuid) {
+        const updated = await taskCategoryApi.update(editingUuid, {
+          name: formName.trim(),
+          slug: formSlug.trim(),
+          icon: formIcon.trim() || undefined,
+          sort_order: formSortOrder ? parseInt(formSortOrder, 10) : undefined,
+        });
         onAddAuditLog({
           id: `AUD-${Math.floor(1000 + Math.random() * 9000)}`,
           action: 'Update Task Category',
-          details: `Updated task category: "${payload.name}" (${payload.slug})`,
+          details: `Updated category "${updated.name}" (${updated.uuid}).`,
           adminName: 'Super Admin',
           timestamp: new Date().toISOString(),
-          status: 'Success'
+          status: 'Success',
         });
+        setActionMessage(`Category "${updated.name}" updated.`);
       }
-
       closeModal();
-      setRefreshKey(k => k + 1);
+      setRefreshKey((k) => k + 1);
     } catch (err) {
       setFormError(errorMessage(err));
     } finally {
       setFormBusy(false);
+      setTimeout(() => setActionMessage(''), 3500);
     }
   }
 
-  async function handleDeactivate(cat: TaskCategory) {
+  async function handleToggleActive(cat: TaskCategory) {
     setActionBusyUuid(cat.uuid);
     try {
-      await taskCategoryApi.deactivate(cat.uuid);
-      setCategories(prev => prev.map(c => c.uuid === cat.uuid ? { ...c, is_active: false } : c));
+      if (cat.is_active) {
+        await taskCategoryApi.disable(cat.uuid);
+        setActionMessage(`Category "${cat.name}" disabled.`);
+      } else {
+        await taskCategoryApi.enable(cat.uuid);
+        setActionMessage(`Category "${cat.name}" enabled.`);
+      }
       onAddAuditLog({
         id: `AUD-${Math.floor(1000 + Math.random() * 9000)}`,
-        action: 'Deactivate Task Category',
-        details: `Deactivated task category: "${cat.name}" (${cat.slug})`,
+        action: cat.is_active ? 'Disable Task Category' : 'Enable Task Category',
+        details: `${cat.is_active ? 'Disabled' : 'Enabled'} category "${cat.name}" (${cat.uuid}).`,
         adminName: 'Super Admin',
         timestamp: new Date().toISOString(),
-        status: 'Warning'
+        status: 'Warning',
       });
+      setRefreshKey((k) => k + 1);
     } catch (err) {
-      setError(errorMessage(err));
+      setActionMessage(errorMessage(err));
     } finally {
       setActionBusyUuid(null);
+      setTimeout(() => setActionMessage(''), 3500);
     }
   }
 
-  async function handleReactivate(cat: TaskCategory) {
-    setActionBusyUuid(cat.uuid);
-    try {
-      await taskCategoryApi.update(cat.uuid, { is_active: true });
-      setCategories(prev => prev.map(c => c.uuid === cat.uuid ? { ...c, is_active: true } : c));
-      onAddAuditLog({
-        id: `AUD-${Math.floor(1000 + Math.random() * 9000)}`,
-        action: 'Reactivate Task Category',
-        details: `Reactivated task category: "${cat.name}" (${cat.slug})`,
-        adminName: 'Super Admin',
-        timestamp: new Date().toISOString(),
-        status: 'Success'
-      });
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setActionBusyUuid(null);
-    }
-  }
+  const filteredCategories = useMemo(() => {
+    const term = searchTerm.toLowerCase();
+    return categories.filter(
+      (cat) => cat.name.toLowerCase().includes(term) || cat.slug.toLowerCase().includes(term)
+    );
+  }, [categories, searchTerm]);
 
-  const filteredCategories = categories.filter(c =>
-    c.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    c.slug.toLowerCase().includes(searchTerm.toLowerCase())
-  );
+  // Metrics
+  const metrics = useMemo(() => {
+    const total = categories.length;
+    const active = categories.filter((c) => c.is_active).length;
+    const disabled = categories.filter((c) => !c.is_active).length;
+    return { total, active, disabled };
+  }, [categories]);
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+    <div className="space-y-6 font-sans max-w-7xl mx-auto pb-12">
+      {/* Top Header */}
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-heading font-semibold tracking-tight">Task Categories</h1>
-          <p className="text-sm text-muted-foreground">Manage the task routing taxonomy — name, slug, icon, and sort order.</p>
+          <div className="flex items-center gap-2">
+            <h1 className="text-2xl sm:text-3xl font-heading font-bold tracking-tight text-foreground">Task Categories</h1>
+            <span className="bg-primary/10 text-primary text-xs font-bold px-2.5 py-1 rounded-full border border-primary/20">
+              {metrics.total} Total
+            </span>
+          </div>
+          <p className="text-sm text-muted-foreground mt-0.5">
+            Organize task campaigns into logical categories, assign icons, and control category visibility.
+          </p>
         </div>
-        <button
-          onClick={openCreate}
-          className="bg-primary hover:bg-primary/90 text-primary-foreground text-sm font-bold px-4 py-2 rounded-xl shadow-sm transition-all flex items-center gap-1.5 cursor-pointer border-none"
-        >
-          <FolderPlus className="size-4" />
-          Add Category
-        </button>
+
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <button
+            onClick={openCreate}
+            className="flex-1 sm:flex-none bg-primary hover:bg-primary/90 text-primary-foreground text-xs sm:text-sm font-bold px-4 py-2.5 rounded-xl shadow-xs transition-all flex items-center justify-center gap-2 cursor-pointer border-none"
+          >
+            <FolderPlus className="size-4" />
+            Create Category
+          </button>
+
+          <div className="flex bg-muted/60 p-1 rounded-xl text-xs sm:text-sm font-semibold gap-1 shrink-0">
+            <button
+              onClick={() => setViewMode('cards')}
+              className={`px-3.5 py-2 rounded-lg flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                viewMode === 'cards' ? 'bg-card text-foreground shadow-sm font-bold' : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              <LayoutGrid className="size-4" />
+              Cards
+            </button>
+            <button
+              onClick={() => setViewMode('table')}
+              className={`px-3.5 py-2 rounded-lg flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                viewMode === 'table' ? 'bg-card text-foreground shadow-sm font-bold' : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              <List className="size-4" />
+              Table
+            </button>
+          </div>
+        </div>
       </div>
 
-      <div className="bg-card rounded-2xl p-6 shadow-sm">
-        <div className="relative">
-          <Search className="absolute left-3 top-2.5 size-4 text-muted-foreground" />
-          <input
-            type="text"
-            placeholder="Search categories by name or slug..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-9 pr-4 py-2 border-none rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45"
-          />
+      {/* KPI Metric Telemetry Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
+        <div className="bg-card rounded-2xl p-4 sm:p-5 shadow-sm border border-border/40 flex items-center gap-3.5 transition-all hover:shadow-md">
+          <div className="size-11 rounded-2xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+            <CheckCircle2 className="size-5" />
+          </div>
+          <div className="min-w-0">
+            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">Active Categories</span>
+            <span className="text-xl sm:text-2xl font-bold font-mono text-emerald-600 dark:text-emerald-400 leading-tight">
+              {metrics.active}
+            </span>
+          </div>
+        </div>
+
+        <div className="bg-card rounded-2xl p-4 sm:p-5 shadow-sm border border-border/40 flex items-center gap-3.5 transition-all hover:shadow-md">
+          <div className="size-11 rounded-2xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+            <XCircle className="size-5" />
+          </div>
+          <div className="min-w-0">
+            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">Disabled</span>
+            <span className="text-xl sm:text-2xl font-bold font-mono text-amber-600 dark:text-amber-400 leading-tight">
+              {metrics.disabled}
+            </span>
+          </div>
+        </div>
+
+        <div className="bg-card rounded-2xl p-4 sm:p-5 shadow-sm border border-border/40 flex items-center gap-3.5 transition-all hover:shadow-md col-span-2 lg:col-span-1">
+          <div className="size-11 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+            <FolderOpen className="size-5" />
+          </div>
+          <div className="min-w-0">
+            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">Total Categories</span>
+            <span className="text-xl sm:text-2xl font-bold font-mono text-foreground leading-tight">{metrics.total}</span>
+          </div>
         </div>
       </div>
 
-      {error && <div className="text-sm text-rose-500 font-semibold">{error}</div>}
+      {/* Filter and Search Bar */}
+      <div className="bg-card rounded-2xl p-4 sm:p-5 shadow-sm border border-border/40 space-y-4">
+        <div className="flex flex-col sm:flex-row items-center gap-3">
+          <div className="relative flex-1 w-full">
+            <Search className="absolute left-3.5 top-3 size-4 text-muted-foreground" />
+            <input
+              type="text"
+              placeholder="Search category by name or slug..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="w-full pl-10 pr-9 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 placeholder-muted-foreground/60 transition-all border-none"
+            />
+            {searchTerm && (
+              <button
+                onClick={() => setSearchTerm('')}
+                className="absolute right-3 top-2.5 text-muted-foreground hover:text-foreground p-0.5 rounded-md transition-colors"
+              >
+                <X className="size-4" />
+              </button>
+            )}
+          </div>
+        </div>
 
-      <div className="bg-card rounded-2xl shadow-sm overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="bg-muted/40 border-none text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                <th className="p-4">Name / Slug</th>
-                <th className="p-4">Icon</th>
-                <th className="p-4 text-center">Sort Order</th>
-                <th className="p-4 text-center">Tasks</th>
-                <th className="p-4 text-center">Status</th>
-                <th className="p-4 text-center">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border text-sm">
-              {loading ? (
-                <tr><td colSpan={6} className="p-8 text-center"><Loader2 className="size-5 animate-spin text-primary inline" /></td></tr>
-              ) : filteredCategories.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="p-8 text-center text-sm text-muted-foreground">
-                    No task categories found. Click "Add Category" to create one.
-                  </td>
-                </tr>
-              ) : (
-                filteredCategories.map(cat => (
-                  <tr key={cat.uuid} className="hover:bg-muted/10 transition-all font-sans">
-                    <td className="p-4">
-                      <div>
-                        <span className="font-semibold text-foreground block">{cat.name}</span>
-                        <span className="text-sm text-muted-foreground font-mono">{cat.slug}</span>
+        {actionMessage && (
+          <div className="bg-emerald-50/80 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-400 rounded-xl p-3 text-xs font-semibold">
+            {actionMessage}
+          </div>
+        )}
+      </div>
+
+      {error && (
+        <div className="bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 p-4 rounded-2xl text-sm font-semibold border border-rose-200 dark:border-rose-800/40">
+          {error}
+        </div>
+      )}
+
+      {/* Directory Contents */}
+      {loading ? (
+        <div className="flex flex-col items-center justify-center py-20 gap-3">
+          <Loader2 className="size-8 animate-spin text-primary" />
+          <span className="text-sm font-medium text-muted-foreground">Loading task categories...</span>
+        </div>
+      ) : viewMode === 'cards' ? (
+        /* Cards View */
+        <AnimatePresence mode="popLayout">
+          <motion.div layout className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
+            {filteredCategories.length === 0 ? (
+              <div className="col-span-full py-20 text-center bg-card rounded-2xl border border-border/40 shadow-sm space-y-3">
+                <FolderOpen className="size-10 text-muted-foreground/40 mx-auto" />
+                <div className="text-base font-semibold text-foreground">No categories found</div>
+                <p className="text-xs text-muted-foreground max-w-sm mx-auto">
+                  Try adjusting your search filter or add a new category.
+                </p>
+              </div>
+            ) : (
+              filteredCategories.map((cat) => (
+                <motion.div
+                  layout
+                  initial={{ opacity: 0, scale: 0.96, y: 10 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.96, y: -10 }}
+                  whileHover={{ y: -3 }}
+                  transition={{ duration: 0.2 }}
+                  key={cat.uuid}
+                  className="bg-card rounded-2xl shadow-sm hover:shadow-md transition-all duration-200 overflow-hidden border border-border/40 flex flex-col justify-between p-5 space-y-4"
+                >
+                  <div className="space-y-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <div className="size-11 rounded-2xl bg-primary/10 text-primary font-bold text-base flex items-center justify-center shrink-0 border border-primary/20">
+                          {cat.icon ? <span>{cat.icon}</span> : <FolderOpen className="size-5" />}
+                        </div>
+                        <div>
+                          <h3 className="font-heading font-bold text-base text-foreground leading-snug">{cat.name}</h3>
+                          <span className="text-xs text-muted-foreground font-mono block">slug: {cat.slug}</span>
+                        </div>
                       </div>
-                    </td>
-                    <td className="p-4 text-muted-foreground">{cat.icon ?? '—'}</td>
-                    <td className="p-4 text-center font-mono text-foreground">{cat.sort_order}</td>
-                    <td className="p-4 text-center font-bold font-mono text-foreground">{cat.task_count}</td>
-                    <td className="p-4 text-center">
-                      <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${cat.is_active ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400' : 'bg-muted text-muted-foreground'}`}>
-                        {cat.is_active ? 'ACTIVE' : 'INACTIVE'}
+
+                      <span
+                        className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full shrink-0 ${
+                          cat.is_active
+                            ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400 border border-emerald-200/50'
+                            : 'bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-400 border border-rose-200/50'
+                        }`}
+                      >
+                        {cat.is_active ? 'Active' : 'Disabled'}
                       </span>
-                    </td>
-                    <td className="p-4 text-center">
-                      <div className="flex gap-1 justify-center">
-                        <button
-                          onClick={() => openEdit(cat)}
-                          className="p-1.5 text-muted-foreground hover:bg-muted rounded transition-all cursor-pointer border-none"
-                          title="Edit"
-                        >
-                          <Edit2 className="size-3.5" />
-                        </button>
-                        {cat.is_active ? (
-                          <button
-                            onClick={() => void handleDeactivate(cat)}
-                            disabled={actionBusyUuid === cat.uuid}
-                            className="p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/20 rounded transition-all cursor-pointer border-none disabled:opacity-40"
-                            title="Deactivate"
-                          >
-                            {actionBusyUuid === cat.uuid ? <Loader2 className="size-3.5 animate-spin" /> : <Ban className="size-3.5" />}
-                          </button>
-                        ) : (
-                          <button
-                            onClick={() => void handleReactivate(cat)}
-                            disabled={actionBusyUuid === cat.uuid}
-                            className="p-1.5 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/20 rounded transition-all cursor-pointer border-none disabled:opacity-40"
-                            title="Reactivate"
-                          >
-                            {actionBusyUuid === cat.uuid ? <Loader2 className="size-3.5 animate-spin" /> : <RotateCcw className="size-3.5" />}
-                          </button>
-                        )}
-                      </div>
+                    </div>
+
+                    <div className="bg-muted/20 p-2.5 rounded-xl text-xs flex justify-between font-mono">
+                      <span className="text-muted-foreground">Sort Order</span>
+                      <span className="font-bold text-foreground">#{cat.sort_order}</span>
+                    </div>
+                  </div>
+
+                  <div className="pt-3 border-t border-border/30 flex items-center justify-between gap-2">
+                    <button
+                      onClick={() => openEdit(cat)}
+                      className="bg-card hover:bg-muted text-foreground font-bold rounded-xl text-xs px-3 py-1.5 border border-border/50 transition-all cursor-pointer flex items-center gap-1.5"
+                    >
+                      <Edit2 className="size-3.5" />
+                      Edit
+                    </button>
+
+                    <button
+                      onClick={() => void handleToggleActive(cat)}
+                      disabled={actionBusyUuid === cat.uuid}
+                      className={`font-bold rounded-xl text-xs px-3 py-1.5 transition-all cursor-pointer flex items-center gap-1.5 disabled:opacity-40 border ${
+                        cat.is_active
+                          ? 'bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 border-rose-500/20'
+                          : 'bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
+                      }`}
+                    >
+                      {actionBusyUuid === cat.uuid ? (
+                        <Loader2 className="size-3.5 animate-spin" />
+                      ) : cat.is_active ? (
+                        <Ban className="size-3.5" />
+                      ) : (
+                        <RotateCcw className="size-3.5" />
+                      )}
+                      {cat.is_active ? 'Disable' : 'Enable'}
+                    </button>
+                  </div>
+                </motion.div>
+              ))
+            )}
+          </motion.div>
+        </AnimatePresence>
+      ) : (
+        /* Table View */
+        <div className="bg-card rounded-2xl shadow-sm border border-border/40 overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse min-w-[650px]">
+              <thead>
+                <tr className="bg-muted/40 border-b border-border/40 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+                  <th className="p-4">Category Name</th>
+                  <th className="p-4">Slug</th>
+                  <th className="p-4 text-center">Sort Order</th>
+                  <th className="p-4 text-center">Status</th>
+                  <th className="p-4 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/20 text-xs sm:text-sm">
+                {filteredCategories.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="p-12 text-center text-muted-foreground">
+                      No categories found matching search filter.
                     </td>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {modalMode && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden">
-          <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-xs" onClick={closeModal} />
-
-          <div className="bg-card rounded-2xl shadow-xl w-full max-w-md p-6 relative z-10 mx-4">
-            <h3 className="text-base font-heading font-semibold text-foreground flex items-center gap-2 mb-2">
-              <FolderPlus className="size-5 text-primary" />
-              {modalMode === 'create' ? 'Add Task Category' : 'Edit Task Category'}
-            </h3>
-            <p className="text-sm text-muted-foreground mb-4">
-              {modalMode === 'create' ? 'Create a new task routing category.' : 'Update this category\'s details.'}
-            </p>
-
-            <form onSubmit={handleSubmit} className="space-y-4 font-sans">
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-muted-foreground uppercase">Name</label>
-                <input
-                  type="text"
-                  placeholder="e.g. Social Follows"
-                  required
-                  value={formName}
-                  onChange={(e) => handleNameChange(e.target.value)}
-                  className="w-full border-none p-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-muted-foreground uppercase">Slug</label>
-                <input
-                  type="text"
-                  placeholder="social-follows"
-                  required
-                  value={formSlug}
-                  onChange={(e) => { setFormSlug(e.target.value); setSlugTouched(true); }}
-                  className="w-full border-none p-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 font-mono"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-muted-foreground uppercase">Icon (optional)</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. users"
-                    value={formIcon}
-                    onChange={(e) => setFormIcon(e.target.value)}
-                    className="w-full border-none p-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-muted-foreground uppercase">Sort Order</label>
-                  <input
-                    type="number"
-                    placeholder="10"
-                    value={formSortOrder}
-                    onChange={(e) => setFormSortOrder(e.target.value)}
-                    className="w-full border-none p-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45"
-                  />
-                </div>
-              </div>
-
-              {formError && (
-                <div className="text-sm text-rose-500 font-semibold">{formError}</div>
-              )}
-
-              <div className="flex gap-2 justify-end pt-2">
-                <button
-                  type="button"
-                  onClick={closeModal}
-                  className="bg-card border-none hover:bg-muted text-foreground text-sm font-semibold px-4 py-2 rounded-xl transition-all cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={formBusy}
-                  className="bg-primary hover:bg-primary/95 text-primary-foreground text-sm font-bold px-4 py-2 rounded-xl shadow-sm transition-all cursor-pointer disabled:opacity-40 flex items-center gap-1.5"
-                >
-                  {formBusy && <Loader2 className="size-3.5 animate-spin" />}
-                  {modalMode === 'create' ? 'Create Category' : 'Save Changes'}
-                </button>
-              </div>
-            </form>
+                ) : (
+                  filteredCategories.map((cat) => (
+                    <tr key={cat.uuid} className="hover:bg-muted/30 transition-all">
+                      <td className="p-4">
+                        <div className="flex items-center gap-3">
+                          <span className="text-base">{cat.icon ?? '📁'}</span>
+                          <span className="font-bold text-foreground">{cat.name}</span>
+                        </div>
+                      </td>
+                      <td className="p-4 font-mono text-muted-foreground">{cat.slug}</td>
+                      <td className="p-4 text-center font-mono font-bold text-foreground">#{cat.sort_order}</td>
+                      <td className="p-4 text-center">
+                        <span
+                          className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
+                            cat.is_active
+                              ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400'
+                              : 'bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-400'
+                          }`}
+                        >
+                          {cat.is_active ? 'Active' : 'Disabled'}
+                        </span>
+                      </td>
+                      <td className="p-4 text-right">
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            onClick={() => openEdit(cat)}
+                            className="bg-card hover:bg-muted text-foreground font-bold rounded-lg text-xs px-2.5 py-1 border border-border/50 transition-all cursor-pointer"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            onClick={() => void handleToggleActive(cat)}
+                            className="bg-muted hover:bg-muted/80 text-foreground font-bold rounded-lg text-xs px-2.5 py-1 transition-all cursor-pointer"
+                          >
+                            {cat.is_active ? 'Disable' : 'Enable'}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
           </div>
         </div>
       )}
+
+      {/* Modal Form */}
+      <AnimatePresence>
+        {modalMode && (
+          <div className="fixed inset-0 z-50 overflow-hidden flex items-center justify-center p-4">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="absolute inset-0 bg-slate-950/60 backdrop-blur-xs"
+              onClick={closeModal}
+            />
+
+            <motion.div
+              initial={{ scale: 0.95, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.95, opacity: 0 }}
+              className="relative bg-card rounded-2xl p-6 shadow-2xl max-w-md w-full border border-border/40 space-y-4 z-10"
+            >
+              <div className="flex items-center justify-between">
+                <h3 className="font-heading font-bold text-base text-foreground">
+                  {modalMode === 'create' ? 'Create Task Category' : 'Edit Task Category'}
+                </h3>
+                <button onClick={closeModal} className="p-1 text-muted-foreground hover:text-foreground rounded-lg cursor-pointer">
+                  <X className="size-4" />
+                </button>
+              </div>
+
+              <form onSubmit={handleSubmit} className="space-y-4">
+                <div>
+                  <label className="text-xs font-bold text-muted-foreground uppercase block mb-1">Category Name</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Social Engagement"
+                    value={formName}
+                    onChange={(e) => handleNameChange(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-xs font-bold text-muted-foreground uppercase block mb-1">URL Slug</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. social-engagement"
+                    value={formSlug}
+                    onChange={(e) => {
+                      setFormSlug(e.target.value);
+                      setSlugTouched(true);
+                    }}
+                    className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none font-mono"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-xs font-bold text-muted-foreground uppercase block mb-1">Icon / Emoji</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. 📱"
+                      value={formIcon}
+                      onChange={(e) => setFormIcon(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-bold text-muted-foreground uppercase block mb-1">Sort Order</label>
+                    <input
+                      type="number"
+                      placeholder="0"
+                      value={formSortOrder}
+                      onChange={(e) => setFormSortOrder(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"
+                    />
+                  </div>
+                </div>
+
+                {formError && <div className="text-xs font-bold text-rose-500">{formError}</div>}
+
+                <div className="flex gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={closeModal}
+                    className="flex-1 bg-muted hover:bg-muted/80 text-foreground text-xs font-bold py-2.5 rounded-xl border-none cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={formBusy}
+                    className="flex-1 bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold py-2.5 rounded-xl shadow-xs border-none cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-40"
+                  >
+                    {formBusy && <Loader2 className="size-3.5 animate-spin" />}
+                    Save Category
+                  </button>
+                </div>
+              </form>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

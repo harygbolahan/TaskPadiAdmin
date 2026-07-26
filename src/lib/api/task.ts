@@ -28,10 +28,13 @@ export interface TaskListItem {
   target_url: string
   status: TaskStatus
   reward: Money
+  reward_amount: Money
   total_slots: number
   slots_taken: number
   slots_remaining: number
+  filled_slots: number
   max_per_worker: number
+  max_submissions_per_worker: number
   published_at: string | null
   expires_at: string | null
   created_at: string | null
@@ -63,10 +66,10 @@ function extractPageInfo(meta: Record<string, unknown>): PageInfo | null {
   }
 }
 
-function buildQuery(params: Record<string, string | number | boolean | undefined>): string {
+function buildQuery(params: Record<string, any>): string {
   const query = new URLSearchParams()
   for (const [key, value] of Object.entries(params)) {
-    if (value !== undefined && value !== "") query.set(key, String(value))
+    if (value !== undefined && value !== null && value !== "") query.set(key, String(value))
   }
   const suffix = query.toString()
   return suffix ? `?${suffix}` : ""
@@ -98,14 +101,16 @@ function show(uuid: string): Promise<TaskDetail> {
 }
 
 export interface CreateTaskPayload {
-  category_uuid: string
+  category_uuid?: string
   type: TaskType
   title: string
   instructions: string
-  target_url: string
-  reward_kobo: number
+  target_url?: string
+  reward_kobo?: number
+  reward_amount_kobo?: number
   total_slots: number
   max_per_worker?: number
+  max_submissions_per_worker?: number
   expires_at?: string
 }
 

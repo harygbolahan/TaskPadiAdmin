@@ -1,117 +1,49 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useMemo } from 'react';
 import {
-  Search,
-  Clock,
-  ArrowDownRight,
-  TrendingUp,
-  User,
-  Zap,
-  Award,
-  Trophy,
+  Activity,
   Loader2,
   ChevronLeft,
-  ChevronRight
+  ChevronRight,
+  Search,
+  X,
+  LayoutGrid,
+  List,
+  UserCheck,
+  Zap
 } from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
 import { ApiError } from '../lib/apiClient';
-import { workerActivityApi, type WorkerActivityEvent, type PageInfo } from '../lib/api/workerActivity';
+import { activityLogApi, type ActivityLogListItem, type PageInfo } from '../lib/api/activityLog';
 
 function errorMessage(err: unknown): string {
   if (err instanceof ApiError) return err.message;
   return 'Something went wrong. Please try again.';
 }
 
-function formatKobo(kobo: number): string {
-  return `₦${(kobo / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-}
-
-const TYPE_OPTIONS: { value: string; label: string }[] = [
-  { value: '', label: 'All event types' },
-  { value: 'level_up', label: 'Level Up' },
-  { value: 'xp_granted', label: 'XP Granted' },
-  { value: 'badge_unlocked', label: 'Badge Unlocked' },
-  { value: 'milestone_reached', label: 'Milestone Reached' },
-  { value: 'withdrawal_requested', label: 'Withdrawal Requested' },
-  { value: 'joined_platform', label: 'Joined Platform' },
-];
-
-function typeLabel(type: string): string {
-  return TYPE_OPTIONS.find(o => o.value === type)?.label ?? type;
-}
-
-function typeIcon(type: string) {
-  switch (type) {
-    case 'level_up':
-      return <TrendingUp className="size-4 text-emerald-500" />;
-    case 'xp_granted':
-      return <Zap className="size-4 text-primary" />;
-    case 'badge_unlocked':
-      return <Award className="size-4 text-amber-500" />;
-    case 'milestone_reached':
-      return <Trophy className="size-4 text-amber-500" />;
-    case 'withdrawal_requested':
-      return <ArrowDownRight className="size-4 text-rose-500" />;
-    case 'joined_platform':
-      return <User className="size-4 text-blue-500" />;
-    default:
-      return <User className="size-4 text-muted-foreground" />;
-  }
-}
-
-/**
- * Renders the real `payload` json for each event type into a readable
- * one-line sentence — there is no free-text "details" field on the backend
- * (unlike the old mock), so this derives the copy from the structured
- * payload each producer listener actually writes.
- */
-function describeEvent(event: WorkerActivityEvent): string {
-  const payload = event.payload ?? {};
-  switch (event.type) {
-    case 'level_up': {
-      const oldLevel = payload.old_level as number | undefined;
-      const newLevel = payload.new_level as number | undefined;
-      return oldLevel !== undefined && newLevel !== undefined
-        ? `Advanced from Level ${oldLevel} to Level ${newLevel}.`
-        : 'Leveled up.';
-    }
-    case 'xp_granted': {
-      const xp = payload.xp as number | undefined;
-      return xp !== undefined ? `Granted ${xp} XP.` : 'Granted XP.';
-    }
-    case 'badge_unlocked': {
-      const code = payload.achievement_code as string | undefined;
-      return code ? `Earned the "${code}" achievement badge.` : 'Unlocked an achievement badge.';
-    }
-    case 'milestone_reached': {
-      const rewardKobo = payload.reward_kobo as number | undefined;
-      return rewardKobo !== undefined
-        ? `Reached a milestone. Bonus ${formatKobo(rewardKobo)}.`
-        : 'Reached a milestone.';
-    }
-    case 'withdrawal_requested': {
-      const amountKobo = payload.amount_kobo as number | undefined;
-      return amountKobo !== undefined
-        ? `Initiated a cash payout request of ${formatKobo(amountKobo)}.`
-        : 'Requested a withdrawal.';
-    }
-    case 'joined_platform': {
-      const referralCode = payload.referral_code as string | null | undefined;
-      return referralCode ? `Registered on the platform via referral code ${referralCode}.` : 'Registered on the platform.';
-    }
-    default:
-      return 'Event recorded.';
-  }
+function formatDateTime(iso: string | null): string {
+  return iso ? new Date(iso).toLocaleString() : '—';
 }
 
 export default function ActivityLogs() {
-  const [searchTerm, setSearchTerm] = useState('');
-  const [typeFilter, setTypeFilter] = useState('');
+  const [eventInput, setEventInput] = useState('');
+  const [eventFilter, setEventFilter] = useState('');
   const [page, setPage] = useState(1);
-  const perPage = 25;
+  const perPage = 20;
 
-  const [events, setEvents] = useState<WorkerActivityEvent[]>([]);
+  const [logs, setLogs] = useState<ActivityLogListItem[]>([]);
   const [pageInfo, setPageInfo] = useState<PageInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [viewMode, setViewMode] = useState<'cards' | 'table'>('table');
+  const [searchTerm, setSearchTerm] = useState('');
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setEventFilter(eventInput.trim());
+      setPage(1);
+    }, 350);
+    return () => clearTimeout(t);
+  }, [eventInput]);
 
   useEffect(() => {
     let cancelled = false;
@@ -119,14 +51,15 @@ export default function ActivityLogs() {
       setLoading(true);
       setError('');
       try {
-        const result = await workerActivityApi.list({
-          type: typeFilter || undefined,
+        const res = await activityLogApi.list({
+          event: eventFilter || undefined,
           page,
           per_page: perPage,
+          sort: '-created_at',
         });
         if (!cancelled) {
-          setEvents(result.data);
-          setPageInfo(result.pageInfo);
+          setLogs(res.data);
+          setPageInfo(res.pageInfo);
         }
       } catch (err) {
         if (!cancelled) setError(errorMessage(err));
@@ -135,108 +68,264 @@ export default function ActivityLogs() {
       }
     }
     void load();
-    return () => { cancelled = true; };
-  }, [typeFilter, page]);
+    return () => {
+      cancelled = true;
+    };
+  }, [eventFilter, page]);
 
-  // Search is a client-side filter over the currently fetched page only —
-  // the backend has no free-text search endpoint, just the structured
-  // `worker_uuid`/`type`/date filters, so this narrows what's already on
-  // screen rather than issuing a new request per keystroke.
-  const filteredEvents = events.filter(event => {
+  const filteredLogs = useMemo(() => {
     const term = searchTerm.toLowerCase();
-    if (!term) return true;
-    return (
-      (event.worker?.full_name ?? '').toLowerCase().includes(term) ||
-      typeLabel(event.type).toLowerCase().includes(term) ||
-      describeEvent(event).toLowerCase().includes(term)
-    );
-  });
+    return logs.filter((log) => {
+      return (
+        log.event.toLowerCase().includes(term) ||
+        log.causer_type?.toLowerCase().includes(term) ||
+        String(log.causer_id).toLowerCase().includes(term) ||
+        String(log.id).toLowerCase().includes(term)
+      );
+    });
+  }, [logs, searchTerm]);
+
+  const metrics = useMemo(() => {
+    const total = pageInfo?.total ?? logs.length;
+    const authEvents = logs.filter((l) => l.event.toLowerCase().includes('login') || l.event.toLowerCase().includes('auth')).length;
+    const taskEvents = logs.filter((l) => l.event.toLowerCase().includes('task') || l.event.toLowerCase().includes('subm')).length;
+    return { total, authEvents, taskEvents };
+  }, [logs, pageInfo]);
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+    <div className="space-y-6 font-sans max-w-7xl mx-auto pb-12">
+      {/* Top Header */}
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-heading font-semibold tracking-tight">Worker Activities Timeline</h1>
-          <p className="text-sm text-muted-foreground">Monitor real worker events — level gains, achievement unlocks, milestone bonuses, withdrawal requests, and signups — written by the backend at the moment they happen.</p>
+          <div className="flex items-center gap-2">
+            <h1 className="text-2xl sm:text-3xl font-heading font-bold tracking-tight text-foreground">
+              User Activity Logs
+            </h1>
+            <span className="bg-primary/10 text-primary text-xs font-bold px-2.5 py-1 rounded-full border border-primary/20 flex items-center gap-1">
+              <Activity className="size-3 text-primary" /> {metrics.total} Total Events
+            </span>
+          </div>
+          <p className="text-sm text-muted-foreground mt-0.5">
+            Audit user actions, authentication sessions, task submissions, and system event triggers.
+          </p>
+        </div>
+
+        {/* View Switcher */}
+        <div className="flex bg-muted/60 p-1 rounded-xl text-xs sm:text-sm font-semibold gap-1 shrink-0 self-stretch sm:self-auto justify-center">
+          <button
+            onClick={() => setViewMode('cards')}
+            className={`flex-1 sm:flex-none px-3.5 py-2 rounded-lg flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+              viewMode === 'cards' ? 'bg-card text-foreground shadow-sm font-bold' : 'text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            <LayoutGrid className="size-4" />
+            Cards
+          </button>
+          <button
+            onClick={() => setViewMode('table')}
+            className={`flex-1 sm:flex-none px-3.5 py-2 rounded-lg flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+              viewMode === 'table' ? 'bg-card text-foreground shadow-sm font-bold' : 'text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            <List className="size-4" />
+            Table
+          </button>
         </div>
       </div>
 
-      {/* Filters */}
-      <div className="bg-card rounded-2xl p-6 shadow-sm">
-        <div className="flex flex-col md:flex-row md:items-center gap-3">
-          <div className="relative flex-1">
-            <Search className="absolute left-3 top-2.5 size-4 text-muted-foreground" />
+      {/* KPI Metric Telemetry Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
+        <div className="bg-card rounded-2xl p-4 sm:p-5 shadow-sm border border-border/40 flex items-center gap-3.5 transition-all hover:shadow-md">
+          <div className="size-11 rounded-2xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+            <UserCheck className="size-5" />
+          </div>
+          <div className="min-w-0">
+            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">Auth Sessions</span>
+            <span className="text-xl sm:text-2xl font-bold font-mono text-blue-600 dark:text-blue-400 leading-tight">
+              {metrics.authEvents}
+            </span>
+          </div>
+        </div>
+
+        <div className="bg-card rounded-2xl p-4 sm:p-5 shadow-sm border border-border/40 flex items-center gap-3.5 transition-all hover:shadow-md">
+          <div className="size-11 rounded-2xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+            <Zap className="size-5" />
+          </div>
+          <div className="min-w-0">
+            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">Task Events</span>
+            <span className="text-xl sm:text-2xl font-bold font-mono text-emerald-600 dark:text-emerald-400 leading-tight">
+              {metrics.taskEvents}
+            </span>
+          </div>
+        </div>
+
+        <div className="bg-card rounded-2xl p-4 sm:p-5 shadow-sm border border-border/40 flex items-center gap-3.5 transition-all hover:shadow-md col-span-2 lg:col-span-1">
+          <div className="size-11 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+            <Activity className="size-5" />
+          </div>
+          <div className="min-w-0">
+            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">Total Recorded</span>
+            <span className="text-xl sm:text-2xl font-bold font-mono text-foreground leading-tight">{metrics.total}</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Filter and Search Bar */}
+      <div className="bg-card rounded-2xl p-4 sm:p-5 shadow-sm border border-border/40 space-y-4">
+        <div className="flex flex-col sm:flex-row items-center gap-3">
+          <div className="relative flex-1 w-full">
+            <Search className="absolute left-3.5 top-3 size-4 text-muted-foreground" />
             <input
               type="text"
-              placeholder="Search this page by worker, event type, or details..."
+              placeholder="Search event logs by event name or user ID..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-9 pr-4 py-2 border-none rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45"
+              className="w-full pl-10 pr-9 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"
             />
+            {searchTerm && (
+              <button
+                onClick={() => setSearchTerm('')}
+                className="absolute right-3 top-2.5 text-muted-foreground hover:text-foreground p-0.5 rounded-md"
+              >
+                <X className="size-4" />
+              </button>
+            )}
           </div>
-          <select
-            value={typeFilter}
-            onChange={(e) => { setTypeFilter(e.target.value); setPage(1); }}
-            className="text-sm border-none rounded-xl px-3 py-2 bg-muted/40 font-medium focus:outline-none focus:ring-2 focus:ring-primary/45 text-foreground"
-          >
-            {TYPE_OPTIONS.map(opt => (
-              <option key={opt.value} value={opt.value}>{opt.label}</option>
-            ))}
-          </select>
+
+          <div className="relative w-full sm:w-72">
+            <input
+              type="text"
+              placeholder="Filter by event name (e.g. user.login)..."
+              value={eventInput}
+              onChange={(e) => setEventInput(e.target.value)}
+              className="w-full px-3.5 py-2.5 rounded-xl text-xs sm:text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none font-mono"
+            />
+            {eventInput && (
+              <button
+                onClick={() => setEventInput('')}
+                className="absolute right-3 top-2.5 text-muted-foreground hover:text-foreground p-0.5 rounded-md"
+              >
+                <X className="size-4" />
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
-      {error && <div className="text-sm text-rose-500 font-semibold">{error}</div>}
+      {error && (
+        <div className="bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 p-4 rounded-2xl text-sm font-semibold border border-rose-200 dark:border-rose-800/40">
+          {error}
+        </div>
+      )}
 
-      {/* Timeline Style Cards list */}
-      <div className="bg-card rounded-2xl p-6 shadow-sm max-w-3xl space-y-6">
-        <div className="relative border-l-2 border-border pl-6 space-y-6">
-
-          {loading ? (
-            <div className="text-sm text-muted-foreground text-center py-4"><Loader2 className="size-5 animate-spin text-primary inline" /></div>
-          ) : filteredEvents.length === 0 ? (
-            <div className="text-sm text-muted-foreground text-center py-4">No events found matching filters.</div>
-          ) : (
-            filteredEvents.map(event => (
-              <div key={event.uuid} className="relative text-sm">
-
-                {/* Timeline Icon Badge */}
-                <div className="absolute -left-[35px] top-0 bg-card border-none p-1.5 rounded-full shadow-sm">
-                  {typeIcon(event.type)}
-                </div>
-
-                <div className="space-y-1.5">
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-foreground">{event.worker?.full_name ?? 'Unknown worker'}</span>
-                    <span className="text-sm text-muted-foreground font-mono flex items-center gap-0.5 ml-auto">
-                      <Clock className="size-3" />
-                      {event.created_at ? new Date(event.created_at).toLocaleString() : '—'}
-                    </span>
-                  </div>
-
-                  <div className="bg-muted/15 rounded-2xl p-3 space-y-1">
-                    <span className="font-semibold text-foreground block">{typeLabel(event.type)}</span>
-                    <p className="text-muted-foreground leading-relaxed font-medium">{describeEvent(event)}</p>
-                  </div>
-                </div>
-
+      {/* Directory Contents */}
+      {loading ? (
+        <div className="flex flex-col items-center justify-center py-20 gap-3">
+          <Loader2 className="size-8 animate-spin text-primary" />
+          <span className="text-sm font-medium text-muted-foreground">Loading activity logs...</span>
+        </div>
+      ) : viewMode === 'cards' ? (
+        <AnimatePresence mode="popLayout">
+          <motion.div layout className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
+            {filteredLogs.length === 0 ? (
+              <div className="col-span-full py-16 text-center bg-card rounded-2xl border border-border/40 text-muted-foreground text-sm">
+                No activity logs found.
               </div>
-            ))
-          )}
+            ) : (
+              filteredLogs.map((item) => (
+                <motion.div
+                  layout
+                  initial={{ opacity: 0, scale: 0.96, y: 10 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.96, y: -10 }}
+                  key={item.id}
+                  className="bg-card rounded-2xl shadow-sm hover:shadow-md transition-all border border-border/40 p-5 space-y-4 flex flex-col justify-between"
+                >
+                  <div className="space-y-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <span className="text-[10px] font-bold text-primary uppercase font-mono">#{item.id}</span>
+                        <h3 className="font-heading font-bold text-base text-foreground mt-0.5">{item.event}</h3>
+                      </div>
+                    </div>
 
+                    <div className="bg-muted/20 p-3 rounded-xl space-y-1 text-xs font-mono">
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">Causer Type</span>
+                        <span className="font-bold text-foreground">{item.causer_type ?? '—'}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">Causer ID</span>
+                        <span className="font-bold text-foreground">{item.causer_id ?? '—'}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">Created</span>
+                        <span className="text-foreground">{formatDateTime(item.created_at)}</span>
+                      </div>
+                    </div>
+                  </div>
+                </motion.div>
+              ))
+            )}
+          </motion.div>
+        </AnimatePresence>
+      ) : (
+        <div className="bg-card rounded-2xl shadow-sm border border-border/40 overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse min-w-[700px]">
+              <thead>
+                <tr className="bg-muted/40 border-b border-border/40 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+                  <th className="p-4">Log ID</th>
+                  <th className="p-4">Event Name</th>
+                  <th className="p-4">Causer Type</th>
+                  <th className="p-4">Causer ID</th>
+                  <th className="p-4 text-center">Timestamp</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/20 text-xs sm:text-sm font-mono">
+                {filteredLogs.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="p-12 text-center text-muted-foreground">
+                      No activity logs found.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredLogs.map((item) => (
+                    <tr key={item.id} className="hover:bg-muted/30 transition-all">
+                      <td className="p-4 font-bold text-muted-foreground">#{item.id}</td>
+                      <td className="p-4 font-bold text-primary">{item.event}</td>
+                      <td className="p-4 text-foreground">{item.causer_type ?? '—'}</td>
+                      <td className="p-4 text-foreground">{item.causer_id ?? '—'}</td>
+                      <td className="p-4 text-center text-muted-foreground">{formatDateTime(item.created_at)}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
-      </div>
+      )}
 
+      {/* Pagination Footer */}
       {pageInfo && pageInfo.lastPage > 1 && (
-        <div className="bg-card rounded-2xl shadow-sm px-5 py-4 flex items-center justify-between text-sm max-w-3xl">
-          <span className="text-muted-foreground">
-            Page <strong className="text-foreground">{pageInfo.currentPage}</strong> of <strong className="text-foreground">{pageInfo.lastPage}</strong> — <strong className="text-foreground">{pageInfo.total}</strong> events
+        <div className="bg-card rounded-2xl p-4 shadow-sm border border-border/40 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs sm:text-sm">
+          <span className="text-muted-foreground text-center sm:text-left">
+            Showing Page <strong className="text-foreground">{pageInfo.currentPage}</strong> of <strong className="text-foreground">{pageInfo.lastPage}</strong> —{' '}
+            <strong className="text-foreground">{pageInfo.total}</strong> total activity logs
           </span>
-          <div className="flex gap-1.5">
-            <button disabled={page === 1} onClick={() => setPage(p => p - 1)} className="bg-muted hover:bg-muted/80 text-foreground rounded-xl px-4 py-2 disabled:opacity-40 font-semibold transition-all border-none cursor-pointer flex items-center gap-1">
+          <div className="flex gap-2">
+            <button
+              disabled={page === 1}
+              onClick={() => setPage((p) => p - 1)}
+              className="bg-muted hover:bg-muted/80 text-foreground rounded-xl px-3.5 py-2 disabled:opacity-40 disabled:hover:bg-muted font-bold transition-all border-none cursor-pointer flex items-center gap-1"
+            >
               <ChevronLeft className="size-4" /> Previous
             </button>
-            <button disabled={page === pageInfo.lastPage} onClick={() => setPage(p => p + 1)} className="bg-muted hover:bg-muted/80 text-foreground rounded-xl px-4 py-2 disabled:opacity-40 font-semibold transition-all border-none cursor-pointer flex items-center gap-1">
+            <button
+              disabled={page === pageInfo.lastPage}
+              onClick={() => setPage((p) => p + 1)}
+              className="bg-muted hover:bg-muted/80 text-foreground rounded-xl px-3.5 py-2 disabled:opacity-40 disabled:hover:bg-muted font-bold transition-all border-none cursor-pointer flex items-center gap-1"
+            >
               Next <ChevronRight className="size-4" />
             </button>
           </div>

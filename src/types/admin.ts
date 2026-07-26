@@ -107,9 +107,11 @@ export interface ApiLog {
   id: string;
   method: 'GET' | 'POST' | 'PUT' | 'DELETE';
   url: string;
+  endpoint?: string;
   statusCode: number;
   latencyMs: number;
   clientIp: string;
+  ipAddress?: string;
   timestamp: string;
 }
 

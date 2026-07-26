@@ -34,13 +34,15 @@ export interface SubmissionListItem {
   reviewed_at: string | null
   review_sla_at: string | null
   reward_posted?: Money
-  task?: { uuid: string; title: string }
-  worker?: { uuid: string; name: string }
+  task?: { uuid: string; title: string; type?: string; reward_amount?: Money; instructions?: string }
+  worker?: { uuid: string; name: string; email?: string }
   flags: SubmissionFlag[]
+  is_flagged?: boolean
 }
 
 export interface SubmissionDetail extends SubmissionListItem {
   proofs?: SubmissionProofItem[]
+  proof_items?: SubmissionProofItem[]
 }
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "http://localhost:8001/api/v1"
@@ -57,10 +59,10 @@ function extractPageInfo(meta: Record<string, unknown>): PageInfo | null {
   }
 }
 
-function buildQuery(params: Record<string, string | number | boolean | undefined>): string {
+function buildQuery(params: Record<string, any>): string {
   const query = new URLSearchParams()
   for (const [key, value] of Object.entries(params)) {
-    if (value !== undefined && value !== "") query.set(key, String(value))
+    if (value !== undefined && value !== null && value !== "") query.set(key, String(value))
   }
   const suffix = query.toString()
   return suffix ? `?${suffix}` : ""
@@ -74,7 +76,9 @@ export interface ListSubmissionsParams {
   submitted_from?: string
   submitted_to?: string
   sla_breached_only?: boolean
+  sla_breached?: boolean
   flagged_only?: boolean
+  flagged?: boolean
   sort?: string
   page?: number
   per_page?: number
@@ -111,10 +115,26 @@ function approve(uuid: string): Promise<SubmissionDetail> {
   return apiRequest<SubmissionDetail>(`/admin/submissions/${uuid}/approve`, { method: "POST" })
 }
 
-function reject(uuid: string, reasonCode: RejectionReasonCode, note?: string): Promise<SubmissionDetail> {
+export interface RejectPayload {
+  rejection_reason_code?: RejectionReasonCode
+  reason_code?: RejectionReasonCode
+  review_note?: string
+  note?: string
+}
+
+function reject(uuid: string, payload: RejectPayload | RejectionReasonCode, note?: string): Promise<SubmissionDetail> {
+  if (typeof payload === 'string') {
+    return apiRequest<SubmissionDetail>(`/admin/submissions/${uuid}/reject`, {
+      method: "POST",
+      body: { reason_code: payload, note: note || undefined },
+    })
+  }
   return apiRequest<SubmissionDetail>(`/admin/submissions/${uuid}/reject`, {
     method: "POST",
-    body: { reason_code: reasonCode, note: note || undefined },
+    body: {
+      reason_code: payload.rejection_reason_code ?? payload.reason_code,
+      note: payload.review_note ?? payload.note,
+    },
   })
 }
 
@@ -126,6 +146,37 @@ function escalate(uuid: string, reason: string, scoreDelta?: number): Promise<{ 
   return apiRequest<{ escalated: boolean }>(`/admin/submissions/${uuid}/escalate`, {
     method: "POST",
     body: { reason, score_delta: scoreDelta },
+  })
+}
+
+function release(uuid: string): Promise<{ released: boolean }> {
+  return apiRequest<{ released: boolean }>(`/admin/submissions/${uuid}/release`, { method: "POST" })
+}
+
+function bulkApprove(submissionUuids: string[]): Promise<{ approved_count: number; skipped_count: number }> {
+  return apiRequest<{ approved_count: number; skipped_count: number }>(`/admin/submissions/bulk-approve`, {
+    method: "POST",
+    body: { submission_uuids: submissionUuids },
+  })
+}
+
+export interface BulkRejectPayload {
+  uuids?: string[]
+  submission_uuids?: string[]
+  rejection_reason_code?: RejectionReasonCode
+  reason_code?: RejectionReasonCode
+  review_note?: string
+  note?: string
+}
+
+function bulkReject(payload: BulkRejectPayload): Promise<{ rejected_count: number; skipped_count: number }> {
+  return apiRequest<{ rejected_count: number; skipped_count: number }>(`/admin/submissions/bulk-reject`, {
+    method: "POST",
+    body: {
+      submission_uuids: payload.uuids ?? payload.submission_uuids,
+      reason_code: payload.rejection_reason_code ?? payload.reason_code,
+      note: payload.review_note ?? payload.note,
+    },
   })
 }
 
@@ -151,5 +202,8 @@ export const submissionApi = {
   reject,
   revoke,
   escalate,
+  release,
+  bulkApprove,
+  bulkReject,
   bulkReview,
 }

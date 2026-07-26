@@ -9,7 +9,9 @@ export interface Milestone {
   description: string
   metric: MilestoneMetric
   target: number
+  target_value?: number
   reward_kobo: number
+  reward_amount?: { formatted: string } | string
   is_active: boolean
   completed_count: number
 }
@@ -20,6 +22,7 @@ export interface CreateMilestonePayload {
   description?: string
   metric: MilestoneMetric
   target: number
+  target_value?: number
   reward_kobo?: number
 }
 
@@ -29,8 +32,8 @@ function list(): Promise<Milestone[]> {
   return apiRequest<Milestone[]>("/admin/milestones")
 }
 
-function create(payload: CreateMilestonePayload): Promise<{ uuid: string }> {
-  return apiRequest<{ uuid: string }>("/admin/milestones", { method: "POST", body: payload })
+function create(payload: CreateMilestonePayload): Promise<Milestone> {
+  return apiRequest<Milestone>("/admin/milestones", { method: "POST", body: payload })
 }
 
 function update(uuid: string, payload: UpdateMilestonePayload): Promise<{ uuid: string }> {

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useMemo } from 'react';
 import {
   Search,
   Plus,
@@ -6,15 +6,20 @@ import {
   Pause,
   Play,
   XCircle,
-  Copy,
   CalendarClock,
   Users,
-  Sparkles,
   X,
   Loader2,
   ChevronLeft,
-  ChevronRight
+  ChevronRight,
+  CheckCircle2,
+  LayoutGrid,
+  List,
+  RotateCcw,
+  CheckSquare,
+  Layers
 } from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
 import type { AuditLog } from '../types/admin';
 import { ApiError } from '../lib/apiClient';
 import { taskApi, type TaskListItem, type TaskType, type TaskStatus } from '../lib/api/task';
@@ -49,22 +54,30 @@ const STATUS_OPTIONS: TaskStatus[] = ['DRAFT', 'SCHEDULED', 'LIVE', 'PAUSED', 'S
 
 function statusBadgeClasses(status: TaskStatus): string {
   switch (status) {
-    case 'LIVE': return 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400';
-    case 'PAUSED': return 'bg-amber-50 text-amber-700 dark:bg-amber-950/30 dark:text-amber-400';
-    case 'CANCELLED': return 'bg-rose-50 text-rose-700 dark:bg-rose-950/30 dark:text-rose-400';
-    case 'DRAFT': case 'SCHEDULED': return 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-400';
-    default: return 'bg-muted text-muted-foreground';
+    case 'LIVE':
+      return 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400 border border-emerald-200/50 dark:border-emerald-800/40';
+    case 'PAUSED':
+      return 'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400 border border-amber-200/50 dark:border-amber-800/40';
+    case 'CANCELLED':
+      return 'bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-400 border border-rose-200/50 dark:border-rose-800/40';
+    case 'COMPLETED':
+      return 'bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-400 border border-blue-200/50 dark:border-blue-800/40';
+    case 'DRAFT':
+    case 'SCHEDULED':
+      return 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-400 border border-slate-200/50 dark:border-slate-700/40';
+    default:
+      return 'bg-muted text-muted-foreground';
   }
 }
 
 export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
-  const [view, setView] = useState<'List' | 'Matrix'>('List');
+  const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards');
 
   // List state
   const [tasks, setTasks] = useState<TaskListItem[]>([]);
   const [pageInfo, setPageInfo] = useState<{ currentPage: number; lastPage: number; total: number } | null>(null);
   const [page, setPage] = useState(1);
-  const perPage = 15;
+  const perPage = 12;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -84,12 +97,6 @@ export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
   const [fieldValue, setFieldValue] = useState('');
   const [fieldBusy, setFieldBusy] = useState(false);
   const [fieldError, setFieldError] = useState('');
-
-  // Matrix state
-  const [matrixTasks, setMatrixTasks] = useState<TaskListItem[]>([]);
-  const [matrixTotal, setMatrixTotal] = useState(0);
-  const [matrixLoading, setMatrixLoading] = useState(false);
-  const [matrixError, setMatrixError] = useState('');
 
   // Create-task drawer
   const [isCreatorOpen, setIsCreatorOpen] = useState(false);
@@ -111,7 +118,7 @@ export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
         const data = await taskCategoryApi.list();
         setCategories(data);
       } catch {
-        // category list failure is non-fatal for the task list itself
+        // category list failure is non-fatal
       }
     }
     void loadCategories();
@@ -119,7 +126,10 @@ export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
 
   // Debounce search
   useEffect(() => {
-    const t = setTimeout(() => { setDebouncedSearch(searchTerm); setPage(1); }, 400);
+    const t = setTimeout(() => {
+      setDebouncedSearch(searchTerm);
+      setPage(1);
+    }, 350);
     return () => clearTimeout(t);
   }, [searchTerm]);
 
@@ -149,173 +159,151 @@ export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
       }
     }
     void load();
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, [debouncedSearch, statusFilter, typeFilter, categoryFilter, page, refreshKey]);
 
-  // Matrix data: live tasks aggregated client-side by type x category
-  useEffect(() => {
-    if (view !== 'Matrix') return;
-    let cancelled = false;
-    async function load() {
-      setMatrixLoading(true);
-      setMatrixError('');
-      try {
-        const result = await taskApi.list({ status: 'LIVE', per_page: 100, sort: '-created_at' });
-        if (!cancelled) {
-          setMatrixTasks(result.data);
-          setMatrixTotal(result.pageInfo?.total ?? result.data.length);
-        }
-      } catch (err) {
-        if (!cancelled) setMatrixError(errorMessage(err));
-      } finally {
-        if (!cancelled) setMatrixLoading(false);
-      }
-    }
-    void load();
-    return () => { cancelled = true; };
-  }, [view, refreshKey]);
+  const isAnyFilterActive = useMemo(() => {
+    return searchTerm !== '' || statusFilter !== 'All' || typeFilter !== 'All' || categoryFilter !== 'All';
+  }, [searchTerm, statusFilter, typeFilter, categoryFilter]);
 
-  function getMatrixCount(type: TaskType, categoryUuid: string): number {
-    return matrixTasks.filter(t => t.type === type && t.category?.uuid === categoryUuid).length;
+  function clearAllFilters() {
+    setSearchTerm('');
+    setStatusFilter('All');
+    setTypeFilter('All');
+    setCategoryFilter('All');
+    setPage(1);
   }
 
-  async function runLifecycleAction(task: TaskListItem, kind: 'publish' | 'pause' | 'resume' | 'cancel' | 'duplicate') {
+  // Summary Metrics computed from current state / pageInfo
+  const metrics = useMemo(() => {
+    const total = pageInfo?.total ?? tasks.length;
+    const live = tasks.filter((t) => t.status === 'LIVE').length;
+    const paused = tasks.filter((t) => t.status === 'PAUSED').length;
+    const completed = tasks.filter((t) => t.status === 'COMPLETED' || t.status === 'SLOTS_EXHAUSTED').length;
+    return { total, live, paused, completed };
+  }, [tasks, pageInfo]);
+
+  async function handleTogglePause(task: TaskListItem) {
     setActionBusyUuid(task.uuid);
-    setActionMessage('');
     try {
-      let updated: TaskListItem;
-      switch (kind) {
-        case 'publish': updated = await taskApi.publish(task.uuid); break;
-        case 'pause': updated = await taskApi.pause(task.uuid); break;
-        case 'resume': updated = await taskApi.resume(task.uuid); break;
-        case 'cancel': updated = await taskApi.cancel(task.uuid); break;
-        case 'duplicate': updated = await taskApi.duplicate(task.uuid); break;
-      }
-      if (kind === 'duplicate') {
-        setActionMessage(`Duplicated as new draft: "${updated.title}"`);
-        onAddAuditLog({
-          id: generateAuditId(),
-          action: 'Duplicate Task',
-          details: `Duplicate Task on task "${task.title}" (${task.uuid}) — new draft ${updated.uuid}`,
-          adminName: 'Super Admin',
-          timestamp: new Date().toISOString(),
-          status: 'Success'
-        });
-        setRefreshKey(k => k + 1);
+      if (task.status === 'LIVE') {
+        await taskApi.pause(task.uuid);
+        setActionMessage(`Task "${task.title}" paused.`);
       } else {
-        setTasks(prev => prev.map(t => t.uuid === task.uuid ? updated : t));
-        const label = kind.charAt(0).toUpperCase() + kind.slice(1) + ' Task';
-        onAddAuditLog({
-          id: generateAuditId(),
-          action: label,
-          details: `${label} on task "${task.title}" (${task.uuid})`,
-          adminName: 'Super Admin',
-          timestamp: new Date().toISOString(),
-          status: 'Success'
-        });
+        await taskApi.resume(task.uuid);
+        setActionMessage(`Task "${task.title}" resumed.`);
       }
+      onAddAuditLog({
+        id: generateAuditId(),
+        action: task.status === 'LIVE' ? 'Pause Task' : 'Resume Task',
+        details: `${task.status === 'LIVE' ? 'Paused' : 'Resumed'} task ${task.uuid} ("${task.title}").`,
+        adminName: 'Super Admin',
+        timestamp: new Date().toISOString(),
+        status: 'Success',
+      });
+      setRefreshKey((k) => k + 1);
     } catch (err) {
       setActionMessage(errorMessage(err));
     } finally {
       setActionBusyUuid(null);
-      setTimeout(() => setActionMessage(''), 4000);
+      setTimeout(() => setActionMessage(''), 3500);
     }
   }
 
-  function openFieldModal(task: TaskListItem, kind: 'extend' | 'raise') {
-    setFieldModal({ task, kind });
-    setFieldValue(kind === 'raise' ? String(task.total_slots) : '');
-    setFieldError('');
+  async function handleCancelTask(task: TaskListItem) {
+    if (!confirm(`Are you sure you want to cancel "${task.title}"? Unused slots will be refunded to sponsor.`)) return;
+    setActionBusyUuid(task.uuid);
+    try {
+      await taskApi.cancel(task.uuid);
+      setActionMessage(`Task "${task.title}" cancelled.`);
+      onAddAuditLog({
+        id: generateAuditId(),
+        action: 'Cancel Task',
+        details: `Cancelled task ${task.uuid} ("${task.title}").`,
+        adminName: 'Super Admin',
+        timestamp: new Date().toISOString(),
+        status: 'Warning',
+      });
+      setRefreshKey((k) => k + 1);
+    } catch (err) {
+      setActionMessage(errorMessage(err));
+    } finally {
+      setActionBusyUuid(null);
+      setTimeout(() => setActionMessage(''), 3500);
+    }
   }
 
   async function submitFieldModal() {
     if (!fieldModal) return;
-    const { task, kind } = fieldModal;
+    const val = fieldValue.trim();
+    if (!val) {
+      setFieldError('Field value is required.');
+      return;
+    }
+    setFieldBusy(true);
     setFieldError('');
-
-    if (kind === 'extend') {
-      if (!fieldValue) { setFieldError('Pick a new expiry date.'); return; }
-      setFieldBusy(true);
-      try {
-        const updated = await taskApi.extendExpiry(task.uuid, new Date(fieldValue).toISOString());
-        setTasks(prev => prev.map(t => t.uuid === task.uuid ? updated : t));
-        onAddAuditLog({
-          id: generateAuditId(),
-          action: 'Extend Task Expiry',
-          details: `Extend Task Expiry on task "${task.title}" (${task.uuid}) — new expiry ${fieldValue}`,
-          adminName: 'Super Admin',
-          timestamp: new Date().toISOString(),
-          status: 'Success'
-        });
-        setFieldModal(null);
-      } catch (err) {
-        setFieldError(errorMessage(err));
-      } finally {
-        setFieldBusy(false);
+    try {
+      if (fieldModal.kind === 'extend') {
+        const iso = new Date(val).toISOString();
+        await taskApi.extendExpiry(fieldModal.task.uuid, iso);
+        setActionMessage(`Extended expiry date for "${fieldModal.task.title}".`);
+      } else {
+        const delta = parseInt(val, 10);
+        if (!Number.isFinite(delta) || delta <= 0) {
+          setFieldError('Enter a positive integer delta.');
+          setFieldBusy(false);
+          return;
+        }
+        await taskApi.raiseSlots(fieldModal.task.uuid, delta);
+        setActionMessage(`Added ${delta} extra slots for "${fieldModal.task.title}".`);
       }
-    } else {
-      const slots = parseInt(fieldValue, 10);
-      if (!Number.isFinite(slots) || slots < 1) { setFieldError('Enter a valid total slot count.'); return; }
-      setFieldBusy(true);
-      try {
-        const updated = await taskApi.raiseSlots(task.uuid, slots);
-        setTasks(prev => prev.map(t => t.uuid === task.uuid ? updated : t));
-        onAddAuditLog({
-          id: generateAuditId(),
-          action: 'Raise Task Slots',
-          details: `Raise Task Slots on task "${task.title}" (${task.uuid}) — total slots now ${slots}`,
-          adminName: 'Super Admin',
-          timestamp: new Date().toISOString(),
-          status: 'Success'
-        });
-        setFieldModal(null);
-      } catch (err) {
-        setFieldError(errorMessage(err));
-      } finally {
-        setFieldBusy(false);
-      }
+      setFieldModal(null);
+      setFieldValue('');
+      setRefreshKey((k) => k + 1);
+    } catch (err) {
+      setFieldError(errorMessage(err));
+    } finally {
+      setFieldBusy(false);
+      setTimeout(() => setActionMessage(''), 3500);
     }
   }
 
-  async function handleCreateTaskSubmit(e: React.FormEvent) {
+  async function handleCreateTask(e: React.FormEvent) {
     e.preventDefault();
-    setCreatorError('');
-
-    if (!newCategoryUuid) { setCreatorError('Select a category'); return; }
-    if (!newTitle.trim()) { setCreatorError('Title is required'); return; }
-    if (!newInstructions.trim()) { setCreatorError('Instructions are required'); return; }
-    if (!newTargetUrl.trim()) { setCreatorError('Target URL is required'); return; }
-
+    if (!newTitle.trim()) return setCreatorError('Title is required.');
+    if (!newInstructions.trim()) return setCreatorError('Instructions are required.');
     const rewardNaira = parseFloat(newRewardNaira);
-    const slots = parseInt(newTotalSlots, 10);
-    if (!Number.isFinite(rewardNaira) || rewardNaira <= 0) { setCreatorError('Invalid reward amount'); return; }
-    if (!Number.isFinite(slots) || slots <= 0) { setCreatorError('Invalid total slots'); return; }
+    if (!Number.isFinite(rewardNaira) || rewardNaira <= 0) return setCreatorError('Enter a valid reward amount in Naira.');
+    const totalSlots = parseInt(newTotalSlots, 10);
+    if (!Number.isFinite(totalSlots) || totalSlots <= 0) return setCreatorError('Total slots must be a positive integer.');
 
     setCreatorBusy(true);
+    setCreatorError('');
     try {
-      const created = await taskApi.create({
-        category_uuid: newCategoryUuid,
+      await taskApi.create({
+        category_uuid: newCategoryUuid || undefined,
         type: newType,
         title: newTitle.trim(),
         instructions: newInstructions.trim(),
-        target_url: newTargetUrl.trim(),
-        reward_kobo: Math.round(rewardNaira * 100),
-        total_slots: slots,
-        max_per_worker: newMaxPerWorker.trim() ? parseInt(newMaxPerWorker, 10) : undefined,
+        target_url: newTargetUrl.trim() || undefined,
+        reward_amount_kobo: Math.round(rewardNaira * 100),
+        total_slots: totalSlots,
+        max_submissions_per_worker: parseInt(newMaxPerWorker, 10) || 1,
         expires_at: newExpiresAt ? new Date(newExpiresAt).toISOString() : undefined,
       });
 
       onAddAuditLog({
         id: generateAuditId(),
         action: 'Create Task',
-        details: `Created new task: "${created.title}" (${created.uuid}). Reward: ${created.reward.formatted}. Slots: ${created.total_slots}`,
+        details: `Created task "${newTitle.trim()}" with ${totalSlots} slots at ₦${rewardNaira}/slot.`,
         adminName: 'Super Admin',
         timestamp: new Date().toISOString(),
-        status: 'Success'
+        status: 'Success',
       });
 
-      setNewCategoryUuid('');
-      setNewType('WEBSITE_VISIT');
+      setIsCreatorOpen(false);
       setNewTitle('');
       setNewInstructions('');
       setNewTargetUrl('');
@@ -323,8 +311,7 @@ export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
       setNewTotalSlots('');
       setNewMaxPerWorker('');
       setNewExpiresAt('');
-      setIsCreatorOpen(false);
-      setRefreshKey(k => k + 1);
+      setRefreshKey((k) => k + 1);
     } catch (err) {
       setCreatorError(errorMessage(err));
     } finally {
@@ -332,436 +319,718 @@ export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
     }
   }
 
-  return (
-    <div className="space-y-6">
-      <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-heading font-semibold tracking-tight">Task Marketplace</h1>
-          <p className="text-sm text-muted-foreground">Manage task listings, lifecycle actions, and routing categories.</p>
-        </div>
-        <div className="flex items-center gap-3 self-stretch md:self-auto">
-          <div className="flex bg-card border-none p-0.5 rounded-xl shadow-sm">
-            <button
-              onClick={() => setView('List')}
-              className={`px-3 py-1.5 text-sm font-semibold rounded-md transition-all cursor-pointer border-none ${view === 'List' ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}
-            >
-              Task Listing
-            </button>
-            <button
-              onClick={() => setView('Matrix')}
-              className={`px-3 py-1.5 text-sm font-semibold rounded-md transition-all cursor-pointer border-none ${view === 'Matrix' ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}
-            >
-              Routing Matrix
-            </button>
-          </div>
 
+  return (
+    <div className="space-y-6 font-sans max-w-7xl mx-auto pb-12">
+      {/* Top Header */}
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-2">
+            <h1 className="text-2xl sm:text-3xl font-heading font-bold tracking-tight text-foreground">Task Campaign Management</h1>
+            <span className="bg-primary/10 text-primary text-xs font-bold px-2.5 py-1 rounded-full border border-primary/20">
+              {metrics.total} Tasks
+            </span>
+          </div>
+          <p className="text-sm text-muted-foreground mt-0.5">
+            Configure campaign tasks, manage total slots, monitor live engagement, and extend deadlines.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          {/* Create Task Button */}
           <button
             onClick={() => setIsCreatorOpen(true)}
-            className="bg-primary hover:bg-primary/80 text-primary-foreground font-semibold rounded-xl px-4 py-2 text-sm flex items-center gap-1.5 shadow-sm transition-all cursor-pointer border-none"
+            className="flex-1 sm:flex-none bg-primary hover:bg-primary/90 text-primary-foreground text-xs sm:text-sm font-bold px-4 py-2.5 rounded-xl shadow-xs transition-all flex items-center justify-center gap-2 cursor-pointer border-none"
           >
             <Plus className="size-4" />
-            Create Task
+            Create Task Campaign
           </button>
+
+          {/* View Mode Switcher */}
+          <div className="flex bg-muted/60 p-1 rounded-xl text-xs sm:text-sm font-semibold gap-1 shrink-0">
+            <button
+              onClick={() => setViewMode('cards')}
+              className={`px-3.5 py-2 rounded-lg flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                viewMode === 'cards' ? 'bg-card text-foreground shadow-sm font-bold' : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              <LayoutGrid className="size-4" />
+              Cards
+            </button>
+            <button
+              onClick={() => setViewMode('table')}
+              className={`px-3.5 py-2 rounded-lg flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                viewMode === 'table' ? 'bg-card text-foreground shadow-sm font-bold' : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              <List className="size-4" />
+              Table
+            </button>
+          </div>
         </div>
       </div>
 
-      {actionMessage && (
-        <div className="bg-emerald-50/80 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-400 rounded-xl p-3 text-sm font-semibold">
-          {actionMessage}
+      {/* KPI Metric Telemetry Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div className="bg-card rounded-2xl p-4 sm:p-5 shadow-sm border border-border/40 flex items-center gap-3.5 transition-all hover:shadow-md">
+          <div className="size-11 rounded-2xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+            <CheckSquare className="size-5" />
+          </div>
+          <div className="min-w-0">
+            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">Live Campaigns</span>
+            <span className="text-xl sm:text-2xl font-bold font-mono text-emerald-600 dark:text-emerald-400 leading-tight">
+              {metrics.live}
+            </span>
+          </div>
         </div>
-      )}
 
-      {view === 'List' ? (
-        <div className="space-y-4">
-          <div className="bg-card rounded-2xl p-6 shadow-sm flex flex-col md:flex-row md:items-center gap-3">
-            <div className="relative flex-1">
-              <Search className="absolute left-3 top-2.5 size-4 text-muted-foreground" />
-              <input
-                type="text"
-                placeholder="Search tasks by title..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full pl-9 pr-4 py-2 border-none rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 placeholder-muted-foreground/60 transition-all"
-              />
-            </div>
+        <div className="bg-card rounded-2xl p-4 sm:p-5 shadow-sm border border-border/40 flex items-center gap-3.5 transition-all hover:shadow-md">
+          <div className="size-11 rounded-2xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+            <Pause className="size-5" />
+          </div>
+          <div className="min-w-0">
+            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">Paused Tasks</span>
+            <span className="text-xl sm:text-2xl font-bold font-mono text-amber-600 dark:text-amber-400 leading-tight">
+              {metrics.paused}
+            </span>
+          </div>
+        </div>
+
+        <div className="bg-card rounded-2xl p-4 sm:p-5 shadow-sm border border-border/40 flex items-center gap-3.5 transition-all hover:shadow-md">
+          <div className="size-11 rounded-2xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+            <CheckCircle2 className="size-5" />
+          </div>
+          <div className="min-w-0">
+            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">Completed</span>
+            <span className="text-xl sm:text-2xl font-bold font-mono text-blue-600 dark:text-blue-400 leading-tight">
+              {metrics.completed}
+            </span>
+          </div>
+        </div>
+
+        <div className="bg-card rounded-2xl p-4 sm:p-5 shadow-sm border border-border/40 flex items-center gap-3.5 transition-all hover:shadow-md">
+          <div className="size-11 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+            <Layers className="size-5" />
+          </div>
+          <div className="min-w-0">
+            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">Total Loaded</span>
+            <span className="text-xl sm:text-2xl font-bold font-mono text-foreground leading-tight">{metrics.total}</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Filter and Search Bar */}
+      <div className="bg-card rounded-2xl p-4 sm:p-5 shadow-sm border border-border/40 space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center gap-3">
+          {/* Search Box */}
+          <div className="relative flex-1">
+            <Search className="absolute left-3.5 top-3 size-4 text-muted-foreground" />
+            <input
+              type="text"
+              placeholder="Search tasks by title or task UUID..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="w-full pl-10 pr-9 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 placeholder-muted-foreground/60 transition-all border-none"
+            />
+            {searchTerm && (
+              <button
+                onClick={() => setSearchTerm('')}
+                className="absolute right-3 top-2.5 text-muted-foreground hover:text-foreground p-0.5 rounded-md transition-colors"
+              >
+                <X className="size-4" />
+              </button>
+            )}
+          </div>
+
+          {/* Filter Dropdowns */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <select
+              value={statusFilter}
+              onChange={(e) => {
+                setStatusFilter(e.target.value as TaskStatus | 'All');
+                setPage(1);
+              }}
+              className="text-sm bg-muted/40 rounded-xl px-3.5 py-2.5 font-medium focus:outline-none text-foreground border-none cursor-pointer hover:bg-muted/60 transition-colors"
+            >
+              <option value="All">All Statuses</option>
+              {STATUS_OPTIONS.map((st) => (
+                <option key={st} value={st}>
+                  {st}
+                </option>
+              ))}
+            </select>
 
             <select
               value={typeFilter}
-              onChange={(e) => { setTypeFilter(e.target.value as TaskType | 'All'); setPage(1); }}
-              className="text-sm border-none rounded-xl px-2.5 py-2 bg-muted/40 font-medium focus:outline-none focus:ring-2 focus:ring-primary/45 text-foreground"
+              onChange={(e) => {
+                setTypeFilter(e.target.value as TaskType | 'All');
+                setPage(1);
+              }}
+              className="text-sm bg-muted/40 rounded-xl px-3.5 py-2.5 font-medium focus:outline-none text-foreground border-none cursor-pointer hover:bg-muted/60 transition-colors"
             >
-              <option value="All">All Types</option>
-              {TASK_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
+              <option value="All">All Task Types</option>
+              {TASK_TYPES.map((tt) => (
+                <option key={tt.value} value={tt.value}>
+                  {tt.label}
+                </option>
+              ))}
             </select>
 
             <select
               value={categoryFilter}
-              onChange={(e) => { setCategoryFilter(e.target.value); setPage(1); }}
-              className="text-sm border-none rounded-xl px-2.5 py-2 bg-muted/40 font-medium focus:outline-none focus:ring-2 focus:ring-primary/45 text-foreground"
+              onChange={(e) => {
+                setCategoryFilter(e.target.value);
+                setPage(1);
+              }}
+              className="text-sm bg-muted/40 rounded-xl px-3.5 py-2.5 font-medium focus:outline-none text-foreground border-none cursor-pointer hover:bg-muted/60 transition-colors"
             >
               <option value="All">All Categories</option>
-              {categories.map(c => <option key={c.uuid} value={c.uuid}>{c.name}</option>)}
+              {categories.map((c) => (
+                <option key={c.uuid} value={c.uuid}>
+                  {c.name}
+                </option>
+              ))}
             </select>
+          </div>
 
-            <select
-              value={statusFilter}
-              onChange={(e) => { setStatusFilter(e.target.value as TaskStatus | 'All'); setPage(1); }}
-              className="text-sm border-none rounded-xl px-2.5 py-2 bg-muted/40 font-medium focus:outline-none focus:ring-2 focus:ring-primary/45 text-foreground"
+          {/* Reset Filters */}
+          {isAnyFilterActive && (
+            <button
+              onClick={clearAllFilters}
+              className="text-xs font-semibold text-primary hover:text-primary/80 bg-primary/10 hover:bg-primary/20 px-3.5 py-2.5 rounded-xl transition-all flex items-center justify-center gap-1.5 shrink-0 border-none cursor-pointer"
             >
-              <option value="All">All Statuses</option>
-              {STATUS_OPTIONS.map(s => <option key={s} value={s}>{s}</option>)}
-            </select>
-          </div>
-
-          {error && <div className="text-sm text-rose-500 font-semibold">{error}</div>}
-
-          <div className="bg-card rounded-2xl shadow-sm overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="bg-muted/40 border-none text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                    <th className="p-4">Task Info</th>
-                    <th className="p-4 text-center">Type / Category</th>
-                    <th className="p-4 text-right">Reward</th>
-                    <th className="p-4 text-center">Slots</th>
-                    <th className="p-4 text-center">Status</th>
-                    <th className="p-4 text-center">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {loading ? (
-                    <tr><td colSpan={6} className="p-8 text-center"><Loader2 className="size-5 animate-spin text-primary inline" /></td></tr>
-                  ) : tasks.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="p-8 text-center text-sm text-muted-foreground">
-                        No tasks found matching filters.
-                      </td>
-                    </tr>
-                  ) : (
-                    tasks.map(task => (
-                      <tr key={task.uuid} className="hover:bg-muted/20 transition-all">
-                        <td className="p-4">
-                          <div className="max-w-xs md:max-w-sm">
-                            <span className="font-semibold text-sm text-foreground block truncate" title={task.title}>{task.title}</span>
-                            <span className="text-xs text-muted-foreground font-mono">{task.uuid.slice(0, 8)}</span>
-                          </div>
-                        </td>
-                        <td className="p-4 text-center">
-                          <div className="inline-flex flex-col items-center">
-                            <span className="bg-secondary text-secondary-foreground text-xs font-semibold px-2 py-0.5 rounded border border-secondary">{task.type}</span>
-                            <span className="text-xs text-muted-foreground font-medium mt-1">{task.category?.name ?? '—'}</span>
-                          </div>
-                        </td>
-                        <td className="p-4 text-right">
-                          <span className="font-bold text-sm font-mono text-foreground">{task.reward.formatted}</span>
-                        </td>
-                        <td className="p-4">
-                          <div className="max-w-30 mx-auto space-y-1">
-                            <div className="flex justify-between text-sm text-muted-foreground">
-                              <span>{task.slots_taken}/{task.total_slots}</span>
-                              <span>{Math.round((task.slots_taken / task.total_slots) * 100)}%</span>
-                            </div>
-                            <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-1.5 overflow-hidden">
-                              <div className="bg-primary h-full transition-all duration-500" style={{ width: `${Math.min(100, (task.slots_taken / task.total_slots) * 100)}%` }} />
-                            </div>
-                          </div>
-                        </td>
-                        <td className="p-4 text-center">
-                          <span className={`inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full ${statusBadgeClasses(task.status)}`}>{task.status}</span>
-                        </td>
-                        <td className="p-4" onClick={(e) => e.stopPropagation()}>
-                          <div className="flex gap-1 justify-center flex-wrap">
-                            {(task.status === 'DRAFT' || task.status === 'SCHEDULED') && (
-                              <button onClick={() => void runLifecycleAction(task, 'publish')} disabled={actionBusyUuid === task.uuid} title="Publish" className="p-1.5 hover:bg-emerald-50 dark:hover:bg-emerald-950/20 text-emerald-600 rounded transition-all border-none disabled:opacity-40 cursor-pointer">
-                                <Play className="size-3.5" />
-                              </button>
-                            )}
-                            {task.status === 'LIVE' && (
-                              <button onClick={() => void runLifecycleAction(task, 'pause')} disabled={actionBusyUuid === task.uuid} title="Pause" className="p-1.5 hover:bg-amber-50 dark:hover:bg-amber-950/20 text-amber-600 rounded transition-all border-none disabled:opacity-40 cursor-pointer">
-                                <Pause className="size-3.5" />
-                              </button>
-                            )}
-                            {(task.status === 'PAUSED' || task.status === 'SLOTS_EXHAUSTED') && (
-                              <button onClick={() => void runLifecycleAction(task, 'resume')} disabled={actionBusyUuid === task.uuid} title="Resume" className="p-1.5 hover:bg-emerald-50 dark:hover:bg-emerald-950/20 text-emerald-600 rounded transition-all border-none disabled:opacity-40 cursor-pointer">
-                                <Play className="size-3.5" />
-                              </button>
-                            )}
-                            {task.status !== 'COMPLETED' && task.status !== 'CANCELLED' && (
-                              <button onClick={() => void runLifecycleAction(task, 'cancel')} disabled={actionBusyUuid === task.uuid} title="Cancel" className="p-1.5 hover:bg-rose-50 dark:hover:bg-rose-950/20 text-rose-600 rounded transition-all border-none disabled:opacity-40 cursor-pointer">
-                                <XCircle className="size-3.5" />
-                              </button>
-                            )}
-                            <button onClick={() => void runLifecycleAction(task, 'duplicate')} disabled={actionBusyUuid === task.uuid} title="Duplicate as draft" className="p-1.5 hover:bg-muted text-muted-foreground hover:text-foreground rounded transition-all border-none disabled:opacity-40 cursor-pointer">
-                              <Copy className="size-3.5" />
-                            </button>
-                            {task.status !== 'COMPLETED' && task.status !== 'CANCELLED' && (
-                              <>
-                                <button onClick={() => openFieldModal(task, 'extend')} title="Extend expiry" className="p-1.5 hover:bg-muted text-muted-foreground hover:text-foreground rounded transition-all border-none cursor-pointer">
-                                  <CalendarClock className="size-3.5" />
-                                </button>
-                                <button onClick={() => openFieldModal(task, 'raise')} title="Raise slots" className="p-1.5 hover:bg-muted text-muted-foreground hover:text-foreground rounded transition-all border-none cursor-pointer">
-                                  <Users className="size-3.5" />
-                                </button>
-                              </>
-                            )}
-                            <a href={task.target_url} target="_blank" rel="noreferrer" title="Open Target Link" className="p-1.5 hover:bg-muted text-primary rounded transition-all">
-                              <ExternalLink className="size-3.5" />
-                            </a>
-                          </div>
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          {pageInfo && pageInfo.lastPage > 1 && (
-            <div className="bg-card rounded-2xl shadow-sm px-5 py-4 flex items-center justify-between text-sm">
-              <span className="text-muted-foreground">
-                Page <strong className="text-foreground">{pageInfo.currentPage}</strong> of <strong className="text-foreground">{pageInfo.lastPage}</strong> — <strong className="text-foreground">{pageInfo.total}</strong> tasks
-              </span>
-              <div className="flex gap-1.5">
-                <button disabled={page === 1} onClick={() => setPage(p => p - 1)} className="bg-muted hover:bg-muted/80 text-foreground rounded-xl px-4 py-2 disabled:opacity-40 font-semibold transition-all border-none cursor-pointer flex items-center gap-1">
-                  <ChevronLeft className="size-4" /> Previous
-                </button>
-                <button disabled={page === pageInfo.lastPage} onClick={() => setPage(p => p + 1)} className="bg-muted hover:bg-muted/80 text-foreground rounded-xl px-4 py-2 disabled:opacity-40 font-semibold transition-all border-none cursor-pointer flex items-center gap-1">
-                  Next <ChevronRight className="size-4" />
-                </button>
-              </div>
-            </div>
+              <RotateCcw className="size-3.5" /> Reset Filters
+            </button>
           )}
         </div>
-      ) : (
-        <div className="space-y-4">
-          <div className="bg-card rounded-2xl p-6 shadow-sm space-y-4">
-            <div>
-              <h2 className="text-sm font-semibold text-foreground">Type × Category Routing Matrix</h2>
-              <p className="text-sm text-muted-foreground mt-1">
-                Live task counts by task type and category{matrixTotal > matrixTasks.length ? ` (sample of ${matrixTasks.length} of ${matrixTotal} live tasks)` : ''}.
-              </p>
-            </div>
 
-            {matrixError && <div className="text-sm text-rose-500 font-semibold">{matrixError}</div>}
+        {actionMessage && (
+          <div className="bg-emerald-50/80 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-400 rounded-xl p-3 text-xs font-semibold">
+            {actionMessage}
+          </div>
+        )}
+      </div>
 
-            {matrixLoading ? (
-              <div className="flex justify-center py-10"><Loader2 className="size-6 animate-spin text-primary" /></div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-none rounded-xl overflow-hidden">
-                  <thead>
-                    <tr className="bg-muted/40 border-none text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                      <th className="p-4">Type</th>
-                      {categories.map(c => <th key={c.uuid} className="p-4 text-center">{c.name}</th>)}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border font-mono text-sm">
-                    {TASK_TYPES.map(t => (
-                      <tr key={t.value} className="hover:bg-muted/10 transition-all">
-                        <td className="p-4 font-sans font-bold text-sm bg-muted/10 text-foreground border-r border-border/50 shrink-0">{t.label}</td>
-                        {categories.map(c => {
-                          const count = getMatrixCount(t.value, c.uuid);
-                          return (
-                            <td key={c.uuid} className="p-4 text-center">
-                              {count > 0 ? (
-                                <span className="inline-flex size-6 items-center justify-center rounded-full bg-primary/10 border border-primary/20 text-primary font-bold">{count}</span>
-                              ) : (
-                                <span className="text-muted-foreground/30">-</span>
-                              )}
-                            </td>
-                          );
-                        })}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+      {error && (
+        <div className="bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 p-4 rounded-2xl text-sm font-semibold border border-rose-200 dark:border-rose-800/40">
+          {error}
+        </div>
+      )}
+
+      {/* Directory Contents */}
+      {loading ? (
+        <div className="flex flex-col items-center justify-center py-20 gap-3">
+          <Loader2 className="size-8 animate-spin text-primary" />
+          <span className="text-sm font-medium text-muted-foreground">Loading task campaigns...</span>
+        </div>
+      ) : viewMode === 'cards' ? (
+        /* Cards View */
+        <AnimatePresence mode="popLayout">
+          <motion.div layout className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
+            {tasks.length === 0 ? (
+              <div className="col-span-full py-20 text-center bg-card rounded-2xl border border-border/40 shadow-sm space-y-3">
+                <CheckSquare className="size-10 text-muted-foreground/40 mx-auto" />
+                <div className="text-base font-semibold text-foreground">No task campaigns found</div>
+                <p className="text-xs text-muted-foreground max-w-sm mx-auto">
+                  Try adjusting your search keyword or clearing status and category filters.
+                </p>
+                {isAnyFilterActive && (
+                  <button
+                    onClick={clearAllFilters}
+                    className="inline-flex items-center gap-1.5 text-xs font-bold text-primary bg-primary/10 hover:bg-primary/20 px-3.5 py-2 rounded-xl transition-all cursor-pointer border-none"
+                  >
+                    <RotateCcw className="size-3.5" /> Clear Filters
+                  </button>
+                )}
               </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Extend-expiry / Raise-slots modal */}
-      {fieldModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden">
-          <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-xs" onClick={() => setFieldModal(null)} />
-          <div className="bg-card rounded-2xl shadow-xl w-full max-w-sm p-6 relative z-10 mx-4">
-            <h3 className="text-base font-heading font-semibold text-foreground mb-1">
-              {fieldModal.kind === 'extend' ? 'Extend Task Expiry' : 'Raise Total Slots'}
-            </h3>
-            <p className="text-sm text-muted-foreground mb-4 truncate">{fieldModal.task.title}</p>
-            {fieldModal.kind === 'extend' ? (
-              <input
-                type="datetime-local"
-                value={fieldValue}
-                onChange={(e) => setFieldValue(e.target.value)}
-                className="w-full border-none p-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45"
-              />
             ) : (
-              <input
-                type="number"
-                min={1}
-                value={fieldValue}
-                onChange={(e) => setFieldValue(e.target.value)}
-                className="w-full border-none p-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 font-mono"
-              />
+              tasks.map((task) => {
+                const filledRatio = task.total_slots > 0 ? (task.filled_slots / task.total_slots) * 100 : 0;
+                return (
+                  <motion.div
+                    layout
+                    initial={{ opacity: 0, scale: 0.96, y: 10 }}
+                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                    exit={{ opacity: 0, scale: 0.96, y: -10 }}
+                    whileHover={{ y: -3 }}
+                    transition={{ duration: 0.2 }}
+                    key={task.uuid}
+                    className="bg-card rounded-2xl shadow-sm hover:shadow-md transition-all duration-200 overflow-hidden border border-border/40 flex flex-col justify-between p-5 space-y-4"
+                  >
+                    <div className="space-y-3">
+                      {/* Title & Badge */}
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <span className="text-[10px] font-bold text-primary uppercase tracking-wider block font-mono">
+                            {task.type}
+                          </span>
+                          <h3 className="font-heading font-bold text-base text-foreground leading-snug hover:text-primary transition-colors line-clamp-2 mt-0.5">
+                            {task.title}
+                          </h3>
+                        </div>
+
+                        <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full shrink-0 ${statusBadgeClasses(task.status)}`}>
+                          {task.status}
+                        </span>
+                      </div>
+
+                      {/* Reward and Slot Telemetry */}
+                      <div className="grid grid-cols-2 gap-2 bg-muted/20 p-3 rounded-xl text-xs">
+                        <div>
+                          <span className="text-muted-foreground block text-[10px] uppercase font-semibold">Reward / Slot</span>
+                          <span className="font-bold font-mono text-emerald-600 dark:text-emerald-400 text-sm">
+                            {task.reward_amount.formatted}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-muted-foreground block text-[10px] uppercase font-semibold">Filled Slots</span>
+                          <span className="font-bold font-mono text-foreground text-sm">
+                            {task.filled_slots} / {task.total_slots}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Progress bar */}
+                      <div className="space-y-1">
+                        <div className="h-2 w-full bg-muted rounded-full overflow-hidden">
+                          <div
+                            className={`h-full rounded-full transition-all duration-500 ${
+                              filledRatio >= 100 ? 'bg-blue-500' : 'bg-primary'
+                            }`}
+                            style={{ width: `${Math.min(100, filledRatio)}%` }}
+                          />
+                        </div>
+                        <div className="flex justify-between text-[10px] text-muted-foreground font-mono">
+                          <span>{Math.round(filledRatio)}% filled</span>
+                          <span>Max {task.max_submissions_per_worker}/worker</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Footer Actions */}
+                    <div className="pt-3 border-t border-border/30 flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          onClick={() => setFieldModal({ task, kind: 'extend' })}
+                          className="p-1.5 text-muted-foreground hover:text-foreground bg-muted/40 hover:bg-muted rounded-lg transition-colors cursor-pointer"
+                          title="Extend Expiry Date"
+                        >
+                          <CalendarClock className="size-4" />
+                        </button>
+                        <button
+                          onClick={() => setFieldModal({ task, kind: 'raise' })}
+                          className="p-1.5 text-muted-foreground hover:text-foreground bg-muted/40 hover:bg-muted rounded-lg transition-colors cursor-pointer"
+                          title="Raise Total Slots"
+                        >
+                          <Users className="size-4" />
+                        </button>
+                        {task.target_url && (
+                          <a
+                            href={task.target_url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="p-1.5 text-muted-foreground hover:text-foreground bg-muted/40 hover:bg-muted rounded-lg transition-colors cursor-pointer"
+                            title="Open Target URL"
+                          >
+                            <ExternalLink className="size-4" />
+                          </a>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        {task.status === 'LIVE' ? (
+                          <button
+                            onClick={() => void handleTogglePause(task)}
+                            disabled={actionBusyUuid === task.uuid}
+                            className="bg-amber-500/10 hover:bg-amber-500/20 text-amber-600 dark:text-amber-400 font-bold rounded-xl text-xs px-2.5 py-1.5 border border-amber-500/20 transition-all cursor-pointer flex items-center gap-1 disabled:opacity-40"
+                          >
+                            {actionBusyUuid === task.uuid ? <Loader2 className="size-3.5 animate-spin" /> : <Pause className="size-3.5" />}
+                            Pause
+                          </button>
+                        ) : task.status === 'PAUSED' ? (
+                          <button
+                            onClick={() => void handleTogglePause(task)}
+                            disabled={actionBusyUuid === task.uuid}
+                            className="bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 font-bold rounded-xl text-xs px-2.5 py-1.5 border border-emerald-500/20 transition-all cursor-pointer flex items-center gap-1 disabled:opacity-40"
+                          >
+                            {actionBusyUuid === task.uuid ? <Loader2 className="size-3.5 animate-spin" /> : <Play className="size-3.5" />}
+                            Resume
+                          </button>
+                        ) : null}
+
+                        {task.status !== 'CANCELLED' && task.status !== 'COMPLETED' && (
+                          <button
+                            onClick={() => void handleCancelTask(task)}
+                            disabled={actionBusyUuid === task.uuid}
+                            className="bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 font-bold rounded-xl text-xs px-2 py-1.5 border border-rose-500/20 transition-all cursor-pointer disabled:opacity-40"
+                            title="Cancel Task"
+                          >
+                            <XCircle className="size-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </motion.div>
+                );
+              })
             )}
-            {fieldError && <div className="text-sm text-rose-500 font-semibold mt-2">{fieldError}</div>}
-            <div className="flex gap-2 justify-end pt-4">
-              <button onClick={() => setFieldModal(null)} className="bg-card border-none hover:bg-muted text-foreground text-sm font-semibold px-4 py-2 rounded-xl transition-all cursor-pointer">Cancel</button>
-              <button onClick={() => void submitFieldModal()} disabled={fieldBusy} className="bg-primary hover:bg-primary/95 text-primary-foreground text-sm font-bold px-4 py-2 rounded-xl shadow-sm transition-all cursor-pointer disabled:opacity-40 flex items-center gap-1.5">
-                {fieldBusy && <Loader2 className="size-3.5 animate-spin" />}
-                Apply
-              </button>
-            </div>
+          </motion.div>
+        </AnimatePresence>
+      ) : (
+        /* Table View */
+        <div className="bg-card rounded-2xl shadow-sm border border-border/40 overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse min-w-[750px]">
+              <thead>
+                <tr className="bg-muted/40 border-b border-border/40 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+                  <th className="p-4">Task Campaign</th>
+                  <th className="p-4">Type</th>
+                  <th className="p-4 text-center">Reward</th>
+                  <th className="p-4 text-center">Slots (Filled/Total)</th>
+                  <th className="p-4 text-center">Status</th>
+                  <th className="p-4 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/20 text-xs sm:text-sm">
+                {tasks.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="p-12 text-center text-muted-foreground">
+                      No task campaigns found matching current filters.
+                    </td>
+                  </tr>
+                ) : (
+                  tasks.map((task) => (
+                    <tr key={task.uuid} className="hover:bg-muted/30 transition-all">
+                      <td className="p-4">
+                        <div className="min-w-0">
+                          <span className="font-bold text-foreground block truncate">{task.title}</span>
+                          <span className="text-xs text-muted-foreground font-mono block">UUID: #{task.uuid.slice(0, 8)}</span>
+                        </div>
+                      </td>
+                      <td className="p-4 font-mono font-bold text-primary text-xs">{task.type}</td>
+                      <td className="p-4 text-center font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                        {task.reward_amount.formatted}
+                      </td>
+                      <td className="p-4 text-center font-mono font-bold text-foreground">
+                        {task.filled_slots} / {task.total_slots}
+                      </td>
+                      <td className="p-4 text-center">
+                        <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${statusBadgeClasses(task.status)}`}>
+                          {task.status}
+                        </span>
+                      </td>
+                      <td className="p-4 text-right">
+                        <div className="flex items-center justify-end gap-1.5">
+                          {task.status === 'LIVE' ? (
+                            <button
+                              onClick={() => void handleTogglePause(task)}
+                              className="bg-amber-500/10 hover:bg-amber-500/20 text-amber-600 dark:text-amber-400 font-bold rounded-lg text-xs px-2.5 py-1 transition-all cursor-pointer"
+                            >
+                              Pause
+                            </button>
+                          ) : task.status === 'PAUSED' ? (
+                            <button
+                              onClick={() => void handleTogglePause(task)}
+                              className="bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 font-bold rounded-lg text-xs px-2.5 py-1 transition-all cursor-pointer"
+                            >
+                              Resume
+                            </button>
+                          ) : null}
+                          <button
+                            onClick={() => setFieldModal({ task, kind: 'extend' })}
+                            className="bg-muted hover:bg-muted/80 text-foreground font-bold rounded-lg text-xs px-2.5 py-1 transition-all cursor-pointer"
+                          >
+                            Extend
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
           </div>
         </div>
       )}
 
-      {/* Task Creator Drawer */}
-      {isCreatorOpen && (
-        <div className="fixed inset-0 z-50 overflow-hidden" role="dialog" aria-modal="true">
-          <div className="absolute inset-0 overflow-hidden">
-            <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-xs transition-opacity" onClick={() => setIsCreatorOpen(false)} />
+      {/* Pagination Footer */}
+      {pageInfo && pageInfo.lastPage > 1 && (
+        <div className="bg-card rounded-2xl p-4 shadow-sm border border-border/40 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs sm:text-sm">
+          <span className="text-muted-foreground text-center sm:text-left">
+            Showing Page <strong className="text-foreground">{pageInfo.currentPage}</strong> of <strong className="text-foreground">{pageInfo.lastPage}</strong> —{' '}
+            <strong className="text-foreground">{pageInfo.total}</strong> total tasks
+          </span>
+          <div className="flex gap-2">
+            <button
+              disabled={page === 1}
+              onClick={() => setPage((p) => p - 1)}
+              className="bg-muted hover:bg-muted/80 text-foreground rounded-xl px-3.5 py-2 disabled:opacity-40 disabled:hover:bg-muted font-bold transition-all border-none cursor-pointer flex items-center gap-1"
+            >
+              <ChevronLeft className="size-4" /> Previous
+            </button>
+            <button
+              disabled={page === pageInfo.lastPage}
+              onClick={() => setPage((p) => p + 1)}
+              className="bg-muted hover:bg-muted/80 text-foreground rounded-xl px-3.5 py-2 disabled:opacity-40 disabled:hover:bg-muted font-bold transition-all border-none cursor-pointer flex items-center gap-1"
+            >
+              Next <ChevronRight className="size-4" />
+            </button>
+          </div>
+        </div>
+      )}
 
-            <div className="pointer-events-none fixed inset-y-0 right-0 flex max-w-full pl-10">
-              <div className="pointer-events-auto w-full max-w-lg transform transition-all duration-300 ease-in-out bg-card shadow-2xl flex flex-col justify-between rounded-l-3xl">
+      {/* Create Task Campaign Drawer */}
+      <AnimatePresence>
+        {isCreatorOpen && (
+          <div className="fixed inset-0 z-50 overflow-hidden" role="dialog" aria-modal="true">
+            {/* Backdrop */}
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2 }}
+              className="absolute inset-0 bg-slate-950/60 backdrop-blur-xs"
+              onClick={() => setIsCreatorOpen(false)}
+            />
 
-                <div className="px-6 py-5 bg-muted/20 flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Sparkles className="size-5 text-primary" />
-                    <h2 className="text-base font-heading font-semibold text-foreground">Create Task</h2>
+            <div className="pointer-events-none fixed inset-y-0 right-0 flex max-w-full pl-0 sm:pl-6">
+              <motion.div
+                initial={{ x: '100%' }}
+                animate={{ x: 0 }}
+                exit={{ x: '100%' }}
+                transition={{ type: 'spring', damping: 25, stiffness: 220 }}
+                className="pointer-events-auto w-screen max-w-full sm:max-w-3xl md:max-w-4xl lg:max-w-[850px] xl:max-w-[950px] bg-card shadow-2xl flex flex-col justify-between sm:rounded-l-3xl border-l border-border/40 overflow-hidden"
+              >
+                {/* Drawer Header */}
+                <div className="px-5 sm:px-6 py-4 bg-muted/30 flex items-center justify-between border-b border-border/30">
+                  <div className="flex items-center gap-3">
+                    <div className="size-11 rounded-2xl bg-primary/10 text-primary font-bold text-base flex items-center justify-center shrink-0 border border-primary/20">
+                      <Plus className="size-5" />
+                    </div>
+                    <div>
+                      <h2 className="text-base sm:text-lg font-heading font-bold text-foreground">Create Task Campaign</h2>
+                      <span className="text-xs text-muted-foreground">Publish new task campaign and allocate reward slots.</span>
+                    </div>
                   </div>
-                  <button onClick={() => setIsCreatorOpen(false)} className="p-1 text-muted-foreground hover:text-foreground rounded hover:bg-muted transition-all border-none">
+                  <button
+                    onClick={() => setIsCreatorOpen(false)}
+                    className="p-2 text-muted-foreground hover:text-foreground rounded-xl hover:bg-muted transition-all border-none shrink-0 cursor-pointer"
+                  >
                     <X className="size-5" />
                   </button>
                 </div>
 
-                <form onSubmit={handleCreateTaskSubmit} className="flex-1 overflow-y-auto px-6 py-6 space-y-5">
-                  {creatorError && (
-                    <div className="bg-rose-50 dark:bg-rose-950/20 text-rose-800 dark:text-rose-400 text-sm font-semibold rounded-xl p-3">{creatorError}</div>
-                  )}
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div className="space-y-1">
-                      <label className="text-xs font-semibold text-muted-foreground uppercase">Category</label>
-                      <select
-                        value={newCategoryUuid}
-                        onChange={(e) => setNewCategoryUuid(e.target.value)}
-                        className="w-full border-none px-3 py-2 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45"
-                      >
-                        <option value="">Select category…</option>
-                        {categories.filter(c => c.is_active).map(c => <option key={c.uuid} value={c.uuid}>{c.name}</option>)}
-                      </select>
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-xs font-semibold text-muted-foreground uppercase">Task Type</label>
+                {/* Form Contents */}
+                <form onSubmit={handleCreateTask} className="flex-1 overflow-y-auto px-4 sm:px-6 py-6 space-y-5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="text-xs font-bold text-muted-foreground uppercase block mb-1">Task Type</label>
                       <select
                         value={newType}
                         onChange={(e) => setNewType(e.target.value as TaskType)}
-                        className="w-full border-none px-3 py-2 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45"
+                        className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none cursor-pointer"
                       >
-                        {TASK_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
+                        {TASK_TYPES.map((tt) => (
+                          <option key={tt.value} value={tt.value}>
+                            {tt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="text-xs font-bold text-muted-foreground uppercase block mb-1">Category (Optional)</label>
+                      <select
+                        value={newCategoryUuid}
+                        onChange={(e) => setNewCategoryUuid(e.target.value)}
+                        className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none cursor-pointer"
+                      >
+                        <option value="">No Category</option>
+                        {categories.map((c) => (
+                          <option key={c.uuid} value={c.uuid}>
+                            {c.name}
+                          </option>
+                        ))}
                       </select>
                     </div>
                   </div>
 
-                  <div className="space-y-1">
-                    <label className="text-xs font-semibold text-muted-foreground uppercase">Title</label>
+                  <div>
+                    <label className="text-xs font-bold text-muted-foreground uppercase block mb-1">Task Campaign Title</label>
                     <input
                       type="text"
-                      placeholder="e.g. Subscribe to TaskFarm YouTube Channel"
+                      placeholder="e.g. Follow @taskfarm_official on Instagram"
                       value={newTitle}
                       onChange={(e) => setNewTitle(e.target.value)}
-                      className="w-full border-none px-3 py-2 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45"
+                      className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"
                     />
                   </div>
 
-                  <div className="space-y-1">
-                    <label className="text-xs font-semibold text-muted-foreground uppercase">Instructions</label>
+                  <div>
+                    <label className="text-xs font-bold text-muted-foreground uppercase block mb-1">Instructions for Earners</label>
                     <textarea
-                      placeholder="Step-by-step instructions for the worker."
+                      rows={3}
+                      placeholder="Specify step-by-step instructions (e.g. Click target link, follow account, take screenshot of profile)..."
                       value={newInstructions}
                       onChange={(e) => setNewInstructions(e.target.value)}
-                      rows={4}
-                      className="w-full border-none p-3 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45"
+                      className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none resize-none"
                     />
                   </div>
 
-                  <div className="space-y-1">
-                    <label className="text-xs font-semibold text-muted-foreground uppercase">Target URL</label>
+                  <div>
+                    <label className="text-xs font-bold text-muted-foreground uppercase block mb-1">Target URL (Optional)</label>
                     <input
                       type="url"
-                      placeholder="e.g. https://youtube.com/c/taskfarm"
+                      placeholder="https://..."
                       value={newTargetUrl}
                       onChange={(e) => setNewTargetUrl(e.target.value)}
-                      className="w-full border-none px-3 py-2 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 font-mono"
+                      className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"
                     />
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div className="space-y-1">
-                      <label className="text-xs font-semibold text-muted-foreground uppercase">Reward (₦)</label>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 bg-muted/20 p-4 rounded-2xl border border-border/30">
+                    <div>
+                      <label className="text-[10px] font-bold text-muted-foreground uppercase block mb-1">Reward Per Slot (₦)</label>
                       <input
                         type="number"
+                        step="0.01"
+                        placeholder="50"
                         value={newRewardNaira}
                         onChange={(e) => setNewRewardNaira(e.target.value)}
-                        className="w-full border-none px-3 py-2 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 font-mono"
+                        className="w-full px-3 py-2 rounded-xl text-sm bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"
                       />
                     </div>
-                    <div className="space-y-1">
-                      <label className="text-xs font-semibold text-muted-foreground uppercase">Total Slots</label>
+
+                    <div>
+                      <label className="text-[10px] font-bold text-muted-foreground uppercase block mb-1">Total Available Slots</label>
                       <input
                         type="number"
+                        placeholder="100"
                         value={newTotalSlots}
                         onChange={(e) => setNewTotalSlots(e.target.value)}
-                        className="w-full border-none px-3 py-2 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 font-mono"
+                        className="w-full px-3 py-2 rounded-xl text-sm bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"
                       />
                     </div>
-                    <div className="space-y-1">
-                      <label className="text-xs font-semibold text-muted-foreground uppercase">Max/Worker</label>
+
+                    <div>
+                      <label className="text-[10px] font-bold text-muted-foreground uppercase block mb-1">Max Per Worker</label>
                       <input
                         type="number"
                         placeholder="1"
                         value={newMaxPerWorker}
                         onChange={(e) => setNewMaxPerWorker(e.target.value)}
-                        className="w-full border-none px-3 py-2 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 font-mono"
+                        className="w-full px-3 py-2 rounded-xl text-sm bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"
                       />
                     </div>
                   </div>
 
-                  <div className="space-y-1">
-                    <label className="text-xs font-semibold text-muted-foreground uppercase">Expires At (optional)</label>
+                  <div>
+                    <label className="text-xs font-bold text-muted-foreground uppercase block mb-1">Expiration Date (Optional)</label>
                     <input
                       type="datetime-local"
                       value={newExpiresAt}
                       onChange={(e) => setNewExpiresAt(e.target.value)}
-                      className="w-full border-none px-3 py-2 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45"
+                      className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none cursor-pointer"
                     />
                   </div>
+
+                  {creatorError && <div className="text-xs font-bold text-rose-500 bg-rose-50 p-3 rounded-xl">{creatorError}</div>}
                 </form>
 
-                <div className="px-6 py-5 bg-muted/20 flex gap-3">
-                  <button type="button" onClick={() => setIsCreatorOpen(false)} className="flex-1 bg-card hover:bg-muted border-none text-foreground text-center py-2 text-sm font-semibold rounded-xl transition-all cursor-pointer">
+                {/* Footer Buttons */}
+                <div className="px-5 sm:px-6 py-4 bg-muted/30 border-t border-border/30 flex gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setIsCreatorOpen(false)}
+                    className="flex-1 bg-muted hover:bg-muted/80 text-foreground text-xs sm:text-sm font-bold py-2.5 rounded-xl border-none cursor-pointer"
+                  >
                     Cancel
                   </button>
                   <button
                     type="button"
-                    onClick={handleCreateTaskSubmit}
                     disabled={creatorBusy}
-                    className="flex-1 bg-primary hover:bg-primary/80 text-primary-foreground text-center py-2 text-sm font-semibold rounded-xl shadow-sm transition-all cursor-pointer disabled:opacity-40 flex items-center justify-center gap-1.5 border-none"
+                    onClick={handleCreateTask}
+                    className="flex-1 bg-primary hover:bg-primary/90 text-primary-foreground text-xs sm:text-sm font-bold py-2.5 rounded-xl shadow-xs transition-all cursor-pointer border-none flex items-center justify-center gap-1.5 disabled:opacity-40"
                   >
-                    {creatorBusy && <Loader2 className="size-3.5 animate-spin" />}
-                    Create Task
+                    {creatorBusy && <Loader2 className="size-4 animate-spin" />}
+                    Publish Campaign
                   </button>
                 </div>
-
-              </div>
+              </motion.div>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </AnimatePresence>
+
+      {/* Field Adjustment Modal (Extend / Raise Slots) */}
+      <AnimatePresence>
+        {fieldModal && (
+          <div className="fixed inset-0 z-50 overflow-hidden flex items-center justify-center p-4">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="absolute inset-0 bg-slate-950/60 backdrop-blur-xs"
+              onClick={() => setFieldModal(null)}
+            />
+
+            <motion.div
+              initial={{ scale: 0.95, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.95, opacity: 0 }}
+              className="relative bg-card rounded-2xl p-6 shadow-2xl max-w-md w-full border border-border/40 space-y-4 z-10"
+            >
+              <div className="flex items-center justify-between">
+                <h3 className="font-heading font-bold text-base text-foreground">
+                  {fieldModal.kind === 'extend' ? 'Extend Task Expiry Date' : 'Raise Total Task Slots'}
+                </h3>
+                <button
+                  onClick={() => setFieldModal(null)}
+                  className="p-1 text-muted-foreground hover:text-foreground rounded-lg cursor-pointer"
+                >
+                  <X className="size-4" />
+                </button>
+              </div>
+
+              <p className="text-xs text-muted-foreground">
+                Target task: <strong className="text-foreground">{fieldModal.task.title}</strong>
+              </p>
+
+              <div>
+                <label className="text-xs font-bold text-muted-foreground uppercase block mb-1">
+                  {fieldModal.kind === 'extend' ? 'New Expiry Timestamp' : 'Extra Slots to Add'}
+                </label>
+                <input
+                  type={fieldModal.kind === 'extend' ? 'datetime-local' : 'number'}
+                  placeholder={fieldModal.kind === 'extend' ? '' : 'e.g. 50'}
+                  value={fieldValue}
+                  onChange={(e) => setFieldValue(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"
+                />
+              </div>
+
+              {fieldError && <div className="text-xs font-bold text-rose-500">{fieldError}</div>}
+
+              <div className="flex gap-2 pt-2">
+                <button
+                  onClick={() => setFieldModal(null)}
+                  className="flex-1 bg-muted hover:bg-muted/80 text-foreground text-xs font-bold py-2.5 rounded-xl border-none cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={() => void submitFieldModal()}
+                  disabled={fieldBusy}
+                  className="flex-1 bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold py-2.5 rounded-xl shadow-xs border-none cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-40"
+                >
+                  {fieldBusy && <Loader2 className="size-3.5 animate-spin" />}
+                  Submit Update
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
