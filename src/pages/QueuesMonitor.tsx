@@ -56,14 +56,14 @@ export default function QueuesMonitor() {
         <div>
           <div className="flex items-center gap-2">
             <h1 className="text-2xl sm:text-3xl font-heading font-bold tracking-tight text-foreground">
-              Queue & Background Workers Monitor
+              System Health & Queue Monitor
             </h1>
             <span className="bg-primary/10 text-primary text-xs font-bold px-2.5 py-1 rounded-full border border-primary/20 flex items-center gap-1">
               <Cpu className="size-3 text-primary" /> {queueEntries.length} Active Queues
             </span>
           </div>
           <p className="text-sm text-muted-foreground mt-0.5">
-            Monitor real-time worker queue depths, failed jobs, and dispatch node performance.
+            Real-time infrastructure telemetry — background queue depths, failed jobs, and webhook backlog.
           </p>
         </div>
 

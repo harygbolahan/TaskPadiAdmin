@@ -17,7 +17,6 @@ import type {
   Task,
   Submission,
   AuditLog,
-  ApiLog
 } from './types/admin';
 
 // Import Mock Data
@@ -26,7 +25,6 @@ import {
   initialTasks,
   initialSubmissions,
   initialAuditLogs,
-  initialApiLogs
 } from './data/mockData';
 
 // Import Sub Pages
@@ -58,8 +56,6 @@ import ActivityLogs from './pages/ActivityLogs';
 import RolesPermissions from './pages/RolesPermissions';
 import AdminsPage from './pages/AdminsPage';
 import SettingsPage from './pages/Settings';
-import SystemHealth from './pages/SystemHealth';
-import ApiLogs from './pages/ApiLogs';
 import QueuesMonitor from './pages/QueuesMonitor';
 import Integrations from './pages/Integrations';
 import RevenueAnalytics from './pages/RevenueAnalytics';
@@ -131,7 +127,6 @@ export default function App() {
   const [tasks] = useState<Task[]>(initialTasks);
   const [submissions] = useState<Submission[]>(initialSubmissions);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>(initialAuditLogs);
-  const [apiLogs] = useState<ApiLog[]>(initialApiLogs);
 
   // Live pending-withdrawals count for the sidebar badge (was reading a
   // static mock fixture before, so it never reflected the real queue).
@@ -555,14 +550,6 @@ export default function App() {
             <SettingsPage
               onAddAuditLog={handleAddAuditLog}
             />
-          )}
-
-          {activeTab === 'System Health' && (
-            <SystemHealth />
-          )}
-
-          {activeTab === 'API Logs' && (
-            <ApiLogs apiLogs={apiLogs} />
           )}
 
           {activeTab === 'Queues' && (

@@ -25,15 +25,19 @@ function initials(name: string): string {
 }
 
 type Metric = 'XP' | 'Active';
-type Period = 'Today' | 'This Week' | 'This Month' | 'All Time';
+// Labeled by join-date window, not activity window — there is no per-period
+// XP/task aggregation on the backend, only a `registered_from` filter on the
+// worker list. A worker's XP/task totals shown here are always lifetime
+// totals; this only narrows *which* workers are ranked, by when they signed up.
+type Period = 'All Time' | 'Joined Last 30 Days' | 'Joined Last 7 Days' | 'Joined Last 24h';
 
 function registeredFromFor(period: Period): string | undefined {
   if (period === 'All Time') return undefined;
   const now = new Date();
   const from = new Date(now);
-  if (period === 'Today') from.setDate(from.getDate() - 1);
-  else if (period === 'This Week') from.setDate(from.getDate() - 7);
-  else if (period === 'This Month') from.setDate(from.getDate() - 30);
+  if (period === 'Joined Last 24h') from.setDate(from.getDate() - 1);
+  else if (period === 'Joined Last 7 Days') from.setDate(from.getDate() - 7);
+  else if (period === 'Joined Last 30 Days') from.setDate(from.getDate() - 30);
   return from.toISOString();
 }
 
@@ -102,7 +106,7 @@ export default function Leaderboards() {
             </span>
           </div>
           <p className="text-sm text-muted-foreground mt-0.5">
-            Rank earners by cumulative experience points or task volume, filtered by registration period.
+            Rank earners by lifetime XP or lifetime task volume. The date filter narrows the pool to workers who <em>joined</em> within that window — it does not recompute XP/tasks earned in-period.
           </p>
         </div>
 
@@ -160,9 +164,9 @@ export default function Leaderboards() {
             </button>
           </div>
 
-          {/* Period Selector */}
+          {/* Join-date window selector — see subtitle: this filters by signup date, not activity period */}
           <div className="flex bg-muted/40 p-1 rounded-xl text-xs sm:text-sm font-semibold gap-1 overflow-x-auto max-w-full">
-            {(['All Time', 'This Month', 'This Week', 'Today'] as const).map((period) => (
+            {(['All Time', 'Joined Last 30 Days', 'Joined Last 7 Days', 'Joined Last 24h'] as const).map((period) => (
               <button
                 key={period}
                 onClick={() => {

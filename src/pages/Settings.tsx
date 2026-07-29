@@ -8,10 +8,11 @@ import {
   Zap,
   CheckCircle2,
   Globe,
-  Lock
+  Lock,
+  Power
 } from 'lucide-react';
 import type { AuditLog } from '../types/admin';
-import { settingsApi, type SettingEntry } from '@/lib/api/settings';
+import { settingsApi, type SettingEntry, type KillSwitch } from '@/lib/api/settings';
 import { ApiError } from '@/lib/apiClient';
 
 interface SettingsProps {
@@ -20,11 +21,12 @@ interface SettingsProps {
 
 export default function Settings({ onAddAuditLog }: SettingsProps) {
   const [settings, setSettings] = useState<Record<string, SettingEntry>>({});
+  const [killSwitches, setKillSwitches] = useState<KillSwitch[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const [savedKey, setSavedKey] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<'General' | 'Security' | 'Payouts' | 'TaskRules'>('General');
+  const [activeTab, setActiveTab] = useState<'General' | 'Security' | 'Payouts' | 'TaskRules' | 'KillSwitches'>('General');
 
   // Form states
   const [minWithdrawal, setMinWithdrawal] = useState('1000');
@@ -33,11 +35,12 @@ export default function Settings({ onAddAuditLog }: SettingsProps) {
   const [autoApproveLimit, setAutoApproveLimit] = useState('500');
 
   useEffect(() => {
-    Promise.all([settingsApi.getRewardsConfig(), settingsApi.getReferralCommissionSettings()])
-      .then(([rewards, referral]) => {
+    Promise.all([settingsApi.getRewardsConfig(), settingsApi.getReferralCommissionSettings(), settingsApi.getKillSwitches()])
+      .then(([rewards, referral, switches]) => {
         const rows = [...rewards, ...referral];
         const byKey = Object.fromEntries(rows.map((row) => [row.key, row]));
         setSettings(byKey);
+        setKillSwitches(switches);
         if (byKey['withdrawal.min_amount_kobo']) setMinWithdrawal(String(Number(byKey['withdrawal.min_amount_kobo'].value) / 100));
         if (byKey['withdrawal.max_amount_kobo']) setMaxWithdrawal(String(Number(byKey['withdrawal.max_amount_kobo'].value) / 100));
         if (byKey['withdrawal.kyc_threshold_kobo']) setKycThreshold(String(Number(byKey['withdrawal.kyc_threshold_kobo'].value) / 100));
@@ -46,6 +49,28 @@ export default function Settings({ onAddAuditLog }: SettingsProps) {
       .catch((err) => setError(err instanceof ApiError ? err.message : 'Failed to load system settings.'))
       .finally(() => setLoading(false));
   }, []);
+
+  const handleToggleKillSwitch = async (killSwitch: KillSwitch) => {
+    setSavingKey(killSwitch.key);
+    setError(null);
+    try {
+      const updated = await settingsApi.updateSetting(killSwitch.key, !killSwitch.value, killSwitch.updated_at);
+      setKillSwitches((prev) => prev.map((k) => (k.key === updated.key ? updated : k)));
+
+      onAddAuditLog({
+        id: `AUD-${Math.floor(1000 + Math.random() * 9000)}`,
+        action: 'Toggle Kill Switch',
+        details: `Set ${killSwitch.key} to ${updated.value ? 'ON' : 'OFF'}`,
+        adminName: 'Super Admin',
+        timestamp: new Date().toISOString(),
+        status: 'Warning',
+      });
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : `Failed to update ${killSwitch.key}`);
+    } finally {
+      setSavingKey(null);
+    }
+  };
 
   const handleSaveSetting = async (key: string, value: unknown, type: SettingEntry['value_type']) => {
     setSavingKey(key);
@@ -183,6 +208,15 @@ export default function Settings({ onAddAuditLog }: SettingsProps) {
           >
             <Zap className="size-4 text-blue-500" />
             Task & Auto-Approve Rules
+          </button>
+          <button
+            onClick={() => setActiveTab('KillSwitches')}
+            className={`px-4 py-2 rounded-lg transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+              activeTab === 'KillSwitches' ? 'bg-card text-foreground shadow-xs font-bold' : 'text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            <Power className="size-4 text-rose-500" />
+            Kill Switches
           </button>
         </div>
       </div>
@@ -330,6 +364,56 @@ export default function Settings({ onAddAuditLog }: SettingsProps) {
                   Save Task Rules
                 </button>
               </div>
+            </div>
+          )}
+
+          {activeTab === 'KillSwitches' && (
+            <div className="bg-card rounded-2xl p-6 sm:p-7 shadow-sm border border-border/40 space-y-6">
+              <div className="flex items-center justify-between border-b border-border/30 pb-4">
+                <h2 className="text-base font-heading font-bold text-foreground flex items-center gap-2">
+                  <Power className="size-5 text-rose-500" /> Emergency Kill Switches
+                </h2>
+              </div>
+              <p className="text-xs bg-rose-50 dark:bg-rose-950/20 text-rose-700 dark:text-rose-400 rounded-xl p-3">
+                These flip platform-wide behavior immediately — no confirmation dialog. Double-check before toggling.
+              </p>
+
+              {killSwitches.length === 0 ? (
+                <p className="text-sm text-muted-foreground">No kill switches are configured.</p>
+              ) : (
+                <div className="space-y-3">
+                  {killSwitches.map((ks) => (
+                    <div key={ks.key} className="flex items-center justify-between gap-4 bg-muted/20 p-4 rounded-2xl border border-border/30">
+                      <div className="min-w-0">
+                        <span className="font-mono font-bold text-sm text-foreground block">{ks.key}</span>
+                        {ks.description && <span className="text-xs text-muted-foreground block mt-0.5">{ks.description}</span>}
+                        {ks.updated_at && (
+                          <span className="text-[11px] text-muted-foreground/70 block mt-1">
+                            Last changed {new Date(ks.updated_at).toLocaleString()}{ks.updated_by ? ` by ${ks.updated_by}` : ''}
+                          </span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void handleToggleKillSwitch(ks)}
+                        disabled={savingKey === ks.key}
+                        className={`shrink-0 relative w-12 h-7 rounded-full transition-all cursor-pointer border-none disabled:opacity-50 ${
+                          ks.value ? 'bg-emerald-500' : 'bg-muted-foreground/30'
+                        }`}
+                        title={ks.value ? 'On — click to turn off' : 'Off — click to turn on'}
+                      >
+                        {savingKey === ks.key ? (
+                          <Loader2 className="size-4 animate-spin text-white absolute top-1.5 left-1/2 -translate-x-1/2" />
+                        ) : (
+                          <span
+                            className={`absolute top-1 size-5 rounded-full bg-white shadow transition-all ${ks.value ? 'left-6' : 'left-1'}`}
+                          />
+                        )}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 

@@ -8,11 +8,12 @@ import {
   List,
   Search,
   CheckCircle2,
-  UserPlus
+  UserPlus,
+  Ban,
+  ShieldCheck
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { adminUserApi, type AdminUser, type CreateAdminInput } from '../lib/api/adminUser';
-import { rolesPermissionsApi, type Role } from '../lib/api/rolesPermissions';
+import { adminUserApi, type AdminUser, type AdminRole, ADMIN_ROLES } from '../lib/api/adminUser';
 import { ApiError } from '../lib/apiClient';
 
 function errorMessage(err: unknown): string {
@@ -20,23 +21,33 @@ function errorMessage(err: unknown): string {
   return 'Something went wrong. Please try again.';
 }
 
+function roleLabel(role: string): string {
+  return role.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
 export default function AdminsPage() {
   const [admins, setAdmins] = useState<AdminUser[]>([]);
-  const [roles, setRoles] = useState<Role[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards');
   const [searchTerm, setSearchTerm] = useState('');
+  const [refreshKey, setRefreshKey] = useState(0);
 
   // Admin invitation modal
   const [isInviteOpen, setIsInviteOpen] = useState(false);
   const [email, setEmail] = useState('');
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
-  const [password, setPassword] = useState('');
-  const [selectedRoleIds, setSelectedRoleIds] = useState<(string | number)[]>([]);
+  const [role, setRole] = useState<AdminRole>('admin');
   const [inviteError, setInviteError] = useState('');
   const [inviteSaving, setInviteSaving] = useState(false);
+
+  // Deactivate confirm + per-row role change
+  const [deactivateTarget, setDeactivateTarget] = useState<AdminUser | null>(null);
+  const [deactivateBusy, setDeactivateBusy] = useState(false);
+  const [deactivateError, setDeactivateError] = useState('');
+  const [roleChangeBusyUuid, setRoleChangeBusyUuid] = useState<string | null>(null);
+  const [rowError, setRowError] = useState<Record<string, string>>({});
 
   useEffect(() => {
     let cancelled = false;
@@ -44,11 +55,8 @@ export default function AdminsPage() {
       setLoading(true);
       setError('');
       try {
-        const [aData, rData] = await Promise.all([adminUserApi.list(), rolesPermissionsApi.listRoles()]);
-        if (!cancelled) {
-          setAdmins(aData);
-          setRoles(rData);
-        }
+        const data = await adminUserApi.list();
+        if (!cancelled) setAdmins(data);
       } catch (err) {
         if (!cancelled) setError(errorMessage(err));
       } finally {
@@ -59,11 +67,7 @@ export default function AdminsPage() {
     return () => {
       cancelled = true;
     };
-  }, []);
-
-  const toggleRole = (id: string | number) => {
-    setSelectedRoleIds((prev) => (prev.includes(id) ? prev.filter((r) => r !== id) : [...prev, id]));
-  };
+  }, [refreshKey]);
 
   const handleInviteAdmin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -71,27 +75,23 @@ export default function AdminsPage() {
 
     if (!email.trim()) return setInviteError('Admin email is required');
     if (!firstName.trim()) return setInviteError('First name is required');
-    if (!password || password.length < 8) return setInviteError('Password must be at least 8 characters');
+    if (!lastName.trim()) return setInviteError('Last name is required');
 
     setInviteSaving(true);
     try {
-      const payload: CreateAdminInput = {
+      await adminUserApi.create({
         email: email.trim(),
         first_name: firstName.trim(),
         last_name: lastName.trim(),
-        password,
-        role_ids: selectedRoleIds,
-      };
-
-      const created = await adminUserApi.create(payload);
-      setAdmins((prev) => [created, ...prev]);
+        role,
+      });
 
       setIsInviteOpen(false);
       setEmail('');
       setFirstName('');
       setLastName('');
-      setPassword('');
-      setSelectedRoleIds([]);
+      setRole('admin');
+      setRefreshKey((k) => k + 1);
     } catch (err) {
       setInviteError(errorMessage(err));
     } finally {
@@ -99,20 +99,46 @@ export default function AdminsPage() {
     }
   };
 
+  async function handleDeactivate() {
+    if (!deactivateTarget) return;
+    setDeactivateBusy(true);
+    setDeactivateError('');
+    try {
+      await adminUserApi.deactivate(deactivateTarget.uuid);
+      setAdmins((prev) => prev.map((a) => (a.uuid === deactivateTarget.uuid ? { ...a, status: 'SUSPENDED' } : a)));
+      setDeactivateTarget(null);
+    } catch (err) {
+      setDeactivateError(errorMessage(err));
+    } finally {
+      setDeactivateBusy(false);
+    }
+  }
+
+  async function handleRoleChange(admin: AdminUser, nextRole: AdminRole) {
+    if (nextRole === admin.role) return;
+    setRoleChangeBusyUuid(admin.uuid);
+    setRowError((prev) => ({ ...prev, [admin.uuid]: '' }));
+    try {
+      await adminUserApi.assignRole(admin.uuid, nextRole);
+      setAdmins((prev) => prev.map((a) => (a.uuid === admin.uuid ? { ...a, role: nextRole } : a)));
+    } catch (err) {
+      setRowError((prev) => ({ ...prev, [admin.uuid]: errorMessage(err) }));
+    } finally {
+      setRoleChangeBusyUuid(null);
+    }
+  }
+
   const filteredAdmins = useMemo(() => {
     const term = searchTerm.toLowerCase();
     return admins.filter(
-      (a) =>
-        a.email.toLowerCase().includes(term) ||
-        a.first_name.toLowerCase().includes(term) ||
-        a.last_name.toLowerCase().includes(term)
+      (a) => a.email.toLowerCase().includes(term) || a.full_name.toLowerCase().includes(term)
     );
   }, [admins, searchTerm]);
 
   // Metrics
   const metrics = useMemo(() => {
     const total = admins.length;
-    const superAdmins = admins.filter((a) => a.roles.some((r: Role) => (r.slug ?? r.name ?? '').toUpperCase() === 'SUPER_ADMIN')).length;
+    const superAdmins = admins.filter((a) => a.role === 'super_admin').length;
     return { total, superAdmins };
   }, [admins]);
 
@@ -251,28 +277,49 @@ export default function AdminsPage() {
                 className="bg-card rounded-2xl shadow-sm hover:shadow-md transition-all border border-border/40 p-5 space-y-4 flex flex-col justify-between"
               >
                 <div className="space-y-3">
-                  <div className="flex items-center gap-3">
-                    <div className="size-11 rounded-2xl bg-primary/10 text-primary font-bold text-base flex items-center justify-center shrink-0">
-                      {admin.first_name[0]}
-                      {admin.last_name[0]}
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="size-11 rounded-2xl bg-primary/10 text-primary font-bold text-base flex items-center justify-center shrink-0">
+                        {admin.full_name.slice(0, 2).toUpperCase()}
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className="font-heading font-bold text-base text-foreground truncate">{admin.full_name}</h3>
+                        <span className="text-xs text-muted-foreground font-mono block truncate">{admin.email}</span>
+                      </div>
                     </div>
-                    <div className="min-w-0">
-                      <h3 className="font-heading font-bold text-base text-foreground truncate">
-                        {admin.first_name} {admin.last_name}
-                      </h3>
-                      <span className="text-xs text-muted-foreground font-mono block truncate">{admin.email}</span>
-                    </div>
+                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${admin.status === 'ACTIVE' ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400' : 'bg-muted text-muted-foreground'}`}>
+                      {admin.status}
+                    </span>
                   </div>
 
-                  <div className="bg-muted/20 p-3 rounded-xl space-y-1 text-xs font-mono">
-                    <span className="text-muted-foreground text-[10px] uppercase font-bold block">Roles</span>
-                    <div className="flex flex-wrap gap-1">
-                      {admin.roles.map((r: Role) => (
-                        <span key={r.id} className="bg-primary/10 text-primary px-2 py-0.5 rounded text-[10px] font-bold border border-primary/20">
-                          {r.name}
-                        </span>
+                  <div className="bg-muted/20 p-3 rounded-xl space-y-2 text-xs">
+                    <span className="text-muted-foreground text-[10px] uppercase font-bold block">Role</span>
+                    <select
+                      value={admin.role}
+                      disabled={roleChangeBusyUuid === admin.uuid || admin.status !== 'ACTIVE'}
+                      onChange={(e) => void handleRoleChange(admin, e.target.value as AdminRole)}
+                      className="w-full bg-card border border-border/40 rounded-lg px-2 py-1.5 text-xs font-bold text-foreground disabled:opacity-50"
+                    >
+                      {ADMIN_ROLES.map((r) => (
+                        <option key={r} value={r}>{roleLabel(r)}</option>
                       ))}
-                    </div>
+                    </select>
+                    {rowError[admin.uuid] && <span className="text-[11px] text-rose-500 font-semibold block">{rowError[admin.uuid]}</span>}
+                  </div>
+
+                  <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                    <span className="flex items-center gap-1">
+                      <ShieldCheck className={`size-3.5 ${admin.two_factor_enabled ? 'text-emerald-500' : 'text-muted-foreground/50'}`} />
+                      2FA {admin.two_factor_enabled ? 'On' : 'Off'}
+                    </span>
+                    {admin.status === 'ACTIVE' && (
+                      <button
+                        onClick={() => setDeactivateTarget(admin)}
+                        className="text-rose-500 hover:underline font-semibold flex items-center gap-1 cursor-pointer border-none bg-transparent"
+                      >
+                        <Ban className="size-3" /> Deactivate
+                      </button>
+                    )}
                   </div>
                 </div>
               </motion.div>
@@ -282,29 +329,48 @@ export default function AdminsPage() {
       ) : (
         <div className="bg-card rounded-2xl shadow-sm border border-border/40 overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse min-w-[700px]">
+            <table className="w-full text-left border-collapse min-w-[760px]">
               <thead>
                 <tr className="bg-muted/40 border-b border-border/40 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
                   <th className="p-4">Admin Name</th>
                   <th className="p-4">Email Address</th>
-                  <th className="p-4">Assigned Roles</th>
+                  <th className="p-4">Role</th>
+                  <th className="p-4 text-center">Status</th>
+                  <th className="p-4 text-center">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/20 text-xs sm:text-sm">
                 {filteredAdmins.map((admin) => (
                   <tr key={admin.uuid} className="hover:bg-muted/30 transition-all">
-                    <td className="p-4 font-bold text-foreground">
-                      {admin.first_name} {admin.last_name}
-                    </td>
+                    <td className="p-4 font-bold text-foreground">{admin.full_name}</td>
                     <td className="p-4 font-mono text-muted-foreground">{admin.email}</td>
                     <td className="p-4">
-                      <div className="flex flex-wrap gap-1 font-mono text-xs">
-                        {admin.roles.map((r: Role) => (
-                          <span key={r.id} className="bg-muted text-foreground px-2 py-0.5 rounded text-[10px] font-bold">
-                            {r.name}
-                          </span>
+                      <select
+                        value={admin.role}
+                        disabled={roleChangeBusyUuid === admin.uuid || admin.status !== 'ACTIVE'}
+                        onChange={(e) => void handleRoleChange(admin, e.target.value as AdminRole)}
+                        className="bg-muted/40 border-none rounded-lg px-2 py-1.5 text-xs font-bold text-foreground disabled:opacity-50"
+                      >
+                        {ADMIN_ROLES.map((r) => (
+                          <option key={r} value={r}>{roleLabel(r)}</option>
                         ))}
-                      </div>
+                      </select>
+                    </td>
+                    <td className="p-4 text-center">
+                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${admin.status === 'ACTIVE' ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400' : 'bg-muted text-muted-foreground'}`}>
+                        {admin.status}
+                      </span>
+                    </td>
+                    <td className="p-4 text-center">
+                      {admin.status === 'ACTIVE' && (
+                        <button
+                          onClick={() => setDeactivateTarget(admin)}
+                          className="p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/20 rounded transition-all cursor-pointer border-none"
+                          title="Deactivate"
+                        >
+                          <Ban className="size-3.5" />
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -375,38 +441,28 @@ export default function AdminsPage() {
                 </div>
 
                 <div>
-                  <label className="text-xs font-bold text-muted-foreground uppercase block mb-1">Initial Password</label>
-                  <input
-                    type="password"
-                    placeholder="••••••••••••"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl text-xs sm:text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none font-mono"
-                  />
-                </div>
-
-                <div>
-                  <label className="text-xs font-bold text-muted-foreground uppercase block mb-2">Assigned Roles</label>
+                  <label className="text-xs font-bold text-muted-foreground uppercase block mb-2">Role</label>
                   <div className="flex flex-wrap gap-2">
-                    {roles.map((r) => {
-                      const isSelected = selectedRoleIds.includes(r.id);
-                      return (
-                        <button
-                          key={r.id}
-                          type="button"
-                          onClick={() => toggleRole(r.id)}
-                          className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
-                            isSelected
-                              ? 'bg-primary text-primary-foreground border-primary'
-                              : 'bg-muted/40 text-muted-foreground border-border/40 hover:text-foreground'
-                          }`}
-                        >
-                          {r.name}
-                        </button>
-                      );
-                    })}
+                    {ADMIN_ROLES.map((r) => (
+                      <button
+                        key={r}
+                        type="button"
+                        onClick={() => setRole(r)}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
+                          role === r
+                            ? 'bg-primary text-primary-foreground border-primary'
+                            : 'bg-muted/40 text-muted-foreground border-border/40 hover:text-foreground'
+                        }`}
+                      >
+                        {roleLabel(r)}
+                      </button>
+                    ))}
                   </div>
                 </div>
+
+                <p className="text-xs text-muted-foreground bg-muted/20 rounded-xl p-3">
+                  No password is set here — the invitee gets a password-reset email and chooses their own on first sign-in.
+                </p>
 
                 {inviteError && <div className="text-xs font-bold text-rose-500">{inviteError}</div>}
 
@@ -424,10 +480,59 @@ export default function AdminsPage() {
                     className="flex-1 bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold py-2.5 rounded-xl shadow-xs border-none cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-40"
                   >
                     {inviteSaving && <Loader2 className="size-3.5 animate-spin" />}
-                    Create Admin Account
+                    Send Invite
                   </button>
                 </div>
               </form>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Deactivate Confirm Modal */}
+      <AnimatePresence>
+        {deactivateTarget && (
+          <div className="fixed inset-0 z-50 overflow-hidden flex items-center justify-center p-4">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="absolute inset-0 bg-slate-950/60 backdrop-blur-xs"
+              onClick={() => !deactivateBusy && setDeactivateTarget(null)}
+            />
+            <motion.div
+              initial={{ scale: 0.95, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.95, opacity: 0 }}
+              className="relative bg-card rounded-2xl p-6 shadow-2xl max-w-sm w-full border border-border/40 space-y-4 z-10"
+            >
+              <h3 className="font-heading font-bold text-base text-foreground flex items-center gap-2">
+                <Ban className="size-5 text-rose-500" />
+                Deactivate Administrator
+              </h3>
+              <p className="text-sm text-muted-foreground">
+                Suspend <strong className="text-foreground">{deactivateTarget.full_name}</strong>'s admin access? They won't be able to sign in until reactivated.
+              </p>
+              {deactivateError && <div className="text-xs font-bold text-rose-500">{deactivateError}</div>}
+              <div className="flex gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setDeactivateTarget(null)}
+                  disabled={deactivateBusy}
+                  className="flex-1 bg-muted hover:bg-muted/80 text-foreground text-xs font-bold py-2.5 rounded-xl border-none cursor-pointer disabled:opacity-40"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleDeactivate()}
+                  disabled={deactivateBusy}
+                  className="flex-1 bg-rose-500 hover:bg-rose-600 text-white text-xs font-bold py-2.5 rounded-xl shadow-xs border-none cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-40"
+                >
+                  {deactivateBusy && <Loader2 className="size-3.5 animate-spin" />}
+                  Deactivate
+                </button>
+              </div>
             </motion.div>
           </div>
         )}

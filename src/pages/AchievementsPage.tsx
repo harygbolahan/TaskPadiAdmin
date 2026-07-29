@@ -9,7 +9,9 @@ import {
   List,
   Target,
   Sparkles,
-  Search
+  Search,
+  Edit2,
+  Ban
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import type { AuditLog } from '../types/admin';
@@ -41,6 +43,10 @@ const MILESTONE_METRIC_OPTIONS: { value: MilestoneMetric; label: string }[] = [
 function errorMessage(err: unknown): string {
   if (err instanceof ApiError) return err.message;
   return 'Something went wrong. Please try again.';
+}
+
+function generateAuditId(): string {
+  return `AUD-${Math.floor(1000 + Math.random() * 9000)}`;
 }
 
 export default function AchievementsPage({ onAddAuditLog }: AchievementsPageProps) {
@@ -110,6 +116,170 @@ export default function AchievementsPage({ onAddAuditLog }: AchievementsPageProp
   const [newMilestoneRewardNaira, setNewMilestoneRewardNaira] = useState('7500');
   const [milestoneCreatorError, setMilestoneCreatorError] = useState('');
   const [milestoneCreatorSaving, setMilestoneCreatorSaving] = useState(false);
+
+  // Badge edit modal
+  const [editingBadge, setEditingBadge] = useState<Achievement | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editDesc, setEditDesc] = useState('');
+  const [editThreshold, setEditThreshold] = useState('0');
+  const [editXpValue, setEditXpValue] = useState('0');
+  const [editBonusNaira, setEditBonusNaira] = useState('0');
+  const [editError, setEditError] = useState('');
+  const [editSaving, setEditSaving] = useState(false);
+  const [badgeActionBusyUuid, setBadgeActionBusyUuid] = useState<string | null>(null);
+
+  // Milestone edit modal
+  const [editingMilestone, setEditingMilestone] = useState<Milestone | null>(null);
+  const [editMilestoneTitle, setEditMilestoneTitle] = useState('');
+  const [editMilestoneDesc, setEditMilestoneDesc] = useState('');
+  const [editMilestoneTarget, setEditMilestoneTarget] = useState('0');
+  const [editMilestoneRewardNaira, setEditMilestoneRewardNaira] = useState('0');
+  const [milestoneEditError, setMilestoneEditError] = useState('');
+  const [milestoneEditSaving, setMilestoneEditSaving] = useState(false);
+  const [milestoneActionBusyUuid, setMilestoneActionBusyUuid] = useState<string | null>(null);
+
+  function openEditBadge(badge: Achievement) {
+    setEditingBadge(badge);
+    setEditName(badge.name);
+    setEditDesc(badge.description ?? '');
+    setEditThreshold(String(badge.threshold));
+    setEditXpValue(String(badge.xp_reward));
+    setEditBonusNaira(String(badge.bonus_reward_kobo / 100));
+    setEditError('');
+  }
+
+  async function handleUpdateBadge(e: React.FormEvent) {
+    e.preventDefault();
+    setEditError('');
+    if (!editingBadge) return;
+
+    const threshold = parseInt(editThreshold, 10);
+    if (isNaN(threshold) || threshold <= 0) return setEditError('Threshold must be positive');
+    const xp = parseInt(editXpValue, 10);
+    if (isNaN(xp) || xp < 0) return setEditError('XP reward must be zero or positive');
+    const bonusNaira = parseFloat(editBonusNaira);
+
+    setEditSaving(true);
+    try {
+      await achievementsApi.update(editingBadge.uuid, {
+        name: editName.trim(),
+        description: editDesc.trim() || undefined,
+        threshold,
+        xp_reward: xp,
+        bonus_reward_kobo: isNaN(bonusNaira) ? 0 : Math.round(bonusNaira * 100),
+      });
+      setAchievements((prev) =>
+        prev.map((a) =>
+          a.uuid === editingBadge.uuid
+            ? { ...a, name: editName.trim(), description: editDesc.trim(), threshold, xp_reward: xp, bonus_reward_kobo: isNaN(bonusNaira) ? 0 : Math.round(bonusNaira * 100) }
+            : a
+        )
+      );
+      onAddAuditLog({
+        id: generateAuditId(),
+        action: 'Update Badge Achievement',
+        details: `Updated badge "${editName.trim()}" (${editingBadge.code})`,
+        adminName: 'Super Admin',
+        timestamp: new Date().toISOString(),
+        status: 'Success',
+      });
+      setEditingBadge(null);
+    } catch (err) {
+      setEditError(errorMessage(err));
+    } finally {
+      setEditSaving(false);
+    }
+  }
+
+  async function handleDeactivateBadge(badge: Achievement) {
+    setBadgeActionBusyUuid(badge.uuid);
+    try {
+      await achievementsApi.deactivate(badge.uuid);
+      setAchievements((prev) => prev.map((a) => (a.uuid === badge.uuid ? { ...a, is_active: false } : a)));
+      onAddAuditLog({
+        id: generateAuditId(),
+        action: 'Deactivate Badge Achievement',
+        details: `Deactivated badge "${badge.name}" (${badge.code})`,
+        adminName: 'Super Admin',
+        timestamp: new Date().toISOString(),
+        status: 'Warning',
+      });
+    } catch (err) {
+      setAchievementsError(errorMessage(err));
+    } finally {
+      setBadgeActionBusyUuid(null);
+    }
+  }
+
+  function openEditMilestone(milestone: Milestone) {
+    setEditingMilestone(milestone);
+    setEditMilestoneTitle(milestone.title);
+    setEditMilestoneDesc(milestone.description ?? '');
+    setEditMilestoneTarget(String(milestone.target_value ?? milestone.target ?? 0));
+    setEditMilestoneRewardNaira(String(milestone.reward_kobo / 100));
+    setMilestoneEditError('');
+  }
+
+  async function handleUpdateMilestone(e: React.FormEvent) {
+    e.preventDefault();
+    setMilestoneEditError('');
+    if (!editingMilestone) return;
+
+    const target = parseInt(editMilestoneTarget, 10);
+    if (isNaN(target) || target <= 0) return setMilestoneEditError('Target goal must be positive');
+    const rewardNaira = parseFloat(editMilestoneRewardNaira);
+    if (isNaN(rewardNaira) || rewardNaira <= 0) return setMilestoneEditError('Reward amount must be positive');
+
+    setMilestoneEditSaving(true);
+    try {
+      await milestonesApi.update(editingMilestone.uuid, {
+        title: editMilestoneTitle.trim(),
+        description: editMilestoneDesc.trim() || undefined,
+        target,
+        reward_kobo: Math.round(rewardNaira * 100),
+      });
+      setMilestones((prev) =>
+        prev.map((m) =>
+          m.uuid === editingMilestone.uuid
+            ? { ...m, title: editMilestoneTitle.trim(), description: editMilestoneDesc.trim(), target, target_value: target, reward_kobo: Math.round(rewardNaira * 100) }
+            : m
+        )
+      );
+      onAddAuditLog({
+        id: generateAuditId(),
+        action: 'Update Monthly Milestone',
+        details: `Updated milestone "${editMilestoneTitle.trim()}" (${editingMilestone.code})`,
+        adminName: 'Super Admin',
+        timestamp: new Date().toISOString(),
+        status: 'Success',
+      });
+      setEditingMilestone(null);
+    } catch (err) {
+      setMilestoneEditError(errorMessage(err));
+    } finally {
+      setMilestoneEditSaving(false);
+    }
+  }
+
+  async function handleDeactivateMilestone(milestone: Milestone) {
+    setMilestoneActionBusyUuid(milestone.uuid);
+    try {
+      await milestonesApi.deactivate(milestone.uuid);
+      setMilestones((prev) => prev.map((m) => (m.uuid === milestone.uuid ? { ...m, is_active: false } : m)));
+      onAddAuditLog({
+        id: generateAuditId(),
+        action: 'Deactivate Monthly Milestone',
+        details: `Deactivated milestone "${milestone.title}" (${milestone.code})`,
+        adminName: 'Super Admin',
+        timestamp: new Date().toISOString(),
+        status: 'Warning',
+      });
+    } catch (err) {
+      setMilestonesError(errorMessage(err));
+    } finally {
+      setMilestoneActionBusyUuid(null);
+    }
+  }
 
   const handleCreateBadge = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -461,6 +631,26 @@ export default function AchievementsPage({ onAddAuditLog }: AchievementsPageProp
                         )}
                       </div>
                     </div>
+
+                    <div className="flex gap-1.5 justify-end border-t border-border/30 pt-3">
+                      <button
+                        onClick={() => openEditBadge(badge)}
+                        className="p-1.5 text-muted-foreground hover:bg-muted rounded transition-all cursor-pointer border-none"
+                        title="Edit badge"
+                      >
+                        <Edit2 className="size-3.5" />
+                      </button>
+                      {badge.is_active && (
+                        <button
+                          onClick={() => void handleDeactivateBadge(badge)}
+                          disabled={badgeActionBusyUuid === badge.uuid}
+                          className="p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/20 rounded transition-all cursor-pointer border-none disabled:opacity-40"
+                          title="Deactivate badge"
+                        >
+                          {badgeActionBusyUuid === badge.uuid ? <Loader2 className="size-3.5 animate-spin" /> : <Ban className="size-3.5" />}
+                        </button>
+                      )}
+                    </div>
                   </motion.div>
                 ))
               )}
@@ -479,12 +669,13 @@ export default function AchievementsPage({ onAddAuditLog }: AchievementsPageProp
                     <th className="p-4 text-center">Threshold</th>
                     <th className="p-4 text-center">XP Reward</th>
                     <th className="p-4 text-center">Status</th>
+                    <th className="p-4 text-center">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/20 text-xs sm:text-sm">
                   {filteredBadges.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="p-12 text-center text-muted-foreground">
+                      <td colSpan={7} className="p-12 text-center text-muted-foreground">
                         No achievement badges found.
                       </td>
                     </tr>
@@ -508,6 +699,27 @@ export default function AchievementsPage({ onAddAuditLog }: AchievementsPageProp
                           >
                             {badge.is_active ? 'Active' : 'Disabled'}
                           </span>
+                        </td>
+                        <td className="p-4 text-center">
+                          <div className="flex gap-1 justify-center">
+                            <button
+                              onClick={() => openEditBadge(badge)}
+                              className="p-1.5 text-muted-foreground hover:bg-muted rounded transition-all cursor-pointer border-none"
+                              title="Edit badge"
+                            >
+                              <Edit2 className="size-3.5" />
+                            </button>
+                            {badge.is_active && (
+                              <button
+                                onClick={() => void handleDeactivateBadge(badge)}
+                                disabled={badgeActionBusyUuid === badge.uuid}
+                                className="p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/20 rounded transition-all cursor-pointer border-none disabled:opacity-40"
+                                title="Deactivate badge"
+                              >
+                                {badgeActionBusyUuid === badge.uuid ? <Loader2 className="size-3.5 animate-spin" /> : <Ban className="size-3.5" />}
+                              </button>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     ))
@@ -586,6 +798,26 @@ export default function AchievementsPage({ onAddAuditLog }: AchievementsPageProp
                       </div>
                     </div>
                   </div>
+
+                  <div className="flex gap-1.5 justify-end border-t border-border/30 pt-3">
+                    <button
+                      onClick={() => openEditMilestone(m)}
+                      className="p-1.5 text-muted-foreground hover:bg-muted rounded transition-all cursor-pointer border-none"
+                      title="Edit milestone"
+                    >
+                      <Edit2 className="size-3.5" />
+                    </button>
+                    {m.is_active && (
+                      <button
+                        onClick={() => void handleDeactivateMilestone(m)}
+                        disabled={milestoneActionBusyUuid === m.uuid}
+                        className="p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/20 rounded transition-all cursor-pointer border-none disabled:opacity-40"
+                        title="Deactivate milestone"
+                      >
+                        {milestoneActionBusyUuid === m.uuid ? <Loader2 className="size-3.5 animate-spin" /> : <Ban className="size-3.5" />}
+                      </button>
+                    )}
+                  </div>
                 </motion.div>
               ))
             )}
@@ -604,12 +836,13 @@ export default function AchievementsPage({ onAddAuditLog }: AchievementsPageProp
                   <th className="p-4 text-center">Target Goal</th>
                   <th className="p-4 text-center">Reward Amount</th>
                   <th className="p-4 text-center">Status</th>
+                  <th className="p-4 text-center">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/20 text-xs sm:text-sm">
                 {filteredMilestones.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="p-12 text-center text-muted-foreground">
+                    <td colSpan={7} className="p-12 text-center text-muted-foreground">
                       No monthly milestones found.
                     </td>
                   </tr>
@@ -633,6 +866,27 @@ export default function AchievementsPage({ onAddAuditLog }: AchievementsPageProp
                         >
                           {m.is_active ? 'Active' : 'Disabled'}
                         </span>
+                      </td>
+                      <td className="p-4 text-center">
+                        <div className="flex gap-1 justify-center">
+                          <button
+                            onClick={() => openEditMilestone(m)}
+                            className="p-1.5 text-muted-foreground hover:bg-muted rounded transition-all cursor-pointer border-none"
+                            title="Edit milestone"
+                          >
+                            <Edit2 className="size-3.5" />
+                          </button>
+                          {m.is_active && (
+                            <button
+                              onClick={() => void handleDeactivateMilestone(m)}
+                              disabled={milestoneActionBusyUuid === m.uuid}
+                              className="p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/20 rounded transition-all cursor-pointer border-none disabled:opacity-40"
+                              title="Deactivate milestone"
+                            >
+                              {milestoneActionBusyUuid === m.uuid ? <Loader2 className="size-3.5 animate-spin" /> : <Ban className="size-3.5" />}
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))
@@ -894,6 +1148,195 @@ export default function AchievementsPage({ onAddAuditLog }: AchievementsPageProp
                   >
                     {milestoneCreatorSaving && <Loader2 className="size-3.5 animate-spin" />}
                     Save Milestone
+                  </button>
+                </div>
+              </form>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Badge Edit Modal */}
+      <AnimatePresence>
+        {editingBadge && (
+          <div className="fixed inset-0 z-50 overflow-hidden flex items-center justify-center p-4">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="absolute inset-0 bg-slate-950/60 backdrop-blur-xs"
+              onClick={() => setEditingBadge(null)}
+            />
+            <motion.div
+              initial={{ scale: 0.95, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.95, opacity: 0 }}
+              className="relative bg-card rounded-2xl p-6 shadow-2xl max-w-lg w-full border border-border/40 space-y-4 z-10"
+            >
+              <div className="flex items-center justify-between">
+                <h3 className="font-heading font-bold text-base text-foreground">Edit Badge — {editingBadge.code}</h3>
+                <button onClick={() => setEditingBadge(null)} className="p-1 text-muted-foreground hover:text-foreground rounded-lg cursor-pointer">
+                  <X className="size-4" />
+                </button>
+              </div>
+
+              <form onSubmit={handleUpdateBadge} className="space-y-4">
+                <div>
+                  <label className="text-xs font-bold text-muted-foreground uppercase block mb-1">Badge Name</label>
+                  <input
+                    type="text"
+                    value={editName}
+                    onChange={(e) => setEditName(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl text-xs sm:text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-muted-foreground uppercase block mb-1">Description</label>
+                  <textarea
+                    rows={2}
+                    value={editDesc}
+                    onChange={(e) => setEditDesc(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl text-xs sm:text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none resize-none"
+                  />
+                </div>
+                <div className="grid grid-cols-3 gap-3 bg-muted/20 p-3.5 rounded-2xl border border-border/30">
+                  <div>
+                    <label className="text-[10px] font-bold text-muted-foreground uppercase block mb-1">Threshold</label>
+                    <input
+                      type="number"
+                      value={editThreshold}
+                      onChange={(e) => setEditThreshold(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl text-xs sm:text-sm bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold text-muted-foreground uppercase block mb-1">XP Reward</label>
+                    <input
+                      type="number"
+                      value={editXpValue}
+                      onChange={(e) => setEditXpValue(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl text-xs sm:text-sm bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold text-muted-foreground uppercase block mb-1">Cash Bonus (₦)</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      value={editBonusNaira}
+                      onChange={(e) => setEditBonusNaira(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl text-xs sm:text-sm bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"
+                    />
+                  </div>
+                </div>
+
+                {editError && <div className="text-xs font-bold text-rose-500">{editError}</div>}
+
+                <div className="flex gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditingBadge(null)}
+                    className="flex-1 bg-muted hover:bg-muted/80 text-foreground text-xs font-bold py-2.5 rounded-xl border-none cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={editSaving}
+                    className="flex-1 bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold py-2.5 rounded-xl shadow-xs border-none cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-40"
+                  >
+                    {editSaving && <Loader2 className="size-3.5 animate-spin" />}
+                    Save Changes
+                  </button>
+                </div>
+              </form>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Milestone Edit Modal */}
+      <AnimatePresence>
+        {editingMilestone && (
+          <div className="fixed inset-0 z-50 overflow-hidden flex items-center justify-center p-4">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="absolute inset-0 bg-slate-950/60 backdrop-blur-xs"
+              onClick={() => setEditingMilestone(null)}
+            />
+            <motion.div
+              initial={{ scale: 0.95, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.95, opacity: 0 }}
+              className="relative bg-card rounded-2xl p-6 shadow-2xl max-w-lg w-full border border-border/40 space-y-4 z-10"
+            >
+              <div className="flex items-center justify-between">
+                <h3 className="font-heading font-bold text-base text-foreground">Edit Milestone — {editingMilestone.code}</h3>
+                <button onClick={() => setEditingMilestone(null)} className="p-1 text-muted-foreground hover:text-foreground rounded-lg cursor-pointer">
+                  <X className="size-4" />
+                </button>
+              </div>
+
+              <form onSubmit={handleUpdateMilestone} className="space-y-4">
+                <div>
+                  <label className="text-xs font-bold text-muted-foreground uppercase block mb-1">Title</label>
+                  <input
+                    type="text"
+                    value={editMilestoneTitle}
+                    onChange={(e) => setEditMilestoneTitle(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl text-xs sm:text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-muted-foreground uppercase block mb-1">Description</label>
+                  <textarea
+                    rows={2}
+                    value={editMilestoneDesc}
+                    onChange={(e) => setEditMilestoneDesc(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl text-xs sm:text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none resize-none"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-3 bg-muted/20 p-3.5 rounded-2xl border border-border/30">
+                  <div>
+                    <label className="text-[10px] font-bold text-muted-foreground uppercase block mb-1">Target Goal</label>
+                    <input
+                      type="number"
+                      value={editMilestoneTarget}
+                      onChange={(e) => setEditMilestoneTarget(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl text-xs sm:text-sm bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold text-muted-foreground uppercase block mb-1">Reward Pool (₦)</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      value={editMilestoneRewardNaira}
+                      onChange={(e) => setEditMilestoneRewardNaira(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl text-xs sm:text-sm bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"
+                    />
+                  </div>
+                </div>
+
+                {milestoneEditError && <div className="text-xs font-bold text-rose-500">{milestoneEditError}</div>}
+
+                <div className="flex gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditingMilestone(null)}
+                    className="flex-1 bg-muted hover:bg-muted/80 text-foreground text-xs font-bold py-2.5 rounded-xl border-none cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={milestoneEditSaving}
+                    className="flex-1 bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold py-2.5 rounded-xl shadow-xs border-none cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-40"
+                  >
+                    {milestoneEditSaving && <Loader2 className="size-3.5 animate-spin" />}
+                    Save Changes
                   </button>
                 </div>
               </form>

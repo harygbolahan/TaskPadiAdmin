@@ -3,7 +3,6 @@ import type {
   Task,
   Submission,
   AuditLog,
-  ApiLog
 } from '../types/admin';
 
 export const initialWorkers: Worker[] = [
@@ -253,10 +252,4 @@ export const initialAuditLogs: AuditLog[] = [
   { id: 'AUD-9021', action: 'Admin Login', details: 'IP: 102.89.44.12 verified with TOTP secure node.', adminName: 'Super Admin', timestamp: '2026-07-19T01:00:00Z', status: 'Success' },
   { id: 'AUD-3029', action: 'Edit Supported Banks', details: 'Added bank routing: Moniepoint (Code: 50515).', adminName: 'Super Admin', timestamp: '2026-07-18T18:00:00Z', status: 'Success' },
   { id: 'AUD-8820', action: 'Create Custom Task', details: 'Created campaign listing "Retweet Binance Africa Launch post".', adminName: 'Super Admin', timestamp: '2026-07-18T16:00:00Z', status: 'Success' }
-];
-
-export const initialApiLogs: ApiLog[] = [
-  { id: 'REQ-102', method: 'GET', url: '/api/v1/workers/profile', statusCode: 200, latencyMs: 18, clientIp: '102.89.23.45', timestamp: '2026-07-19T02:30:00Z' },
-  { id: 'REQ-940', method: 'POST', url: '/api/v1/tasks/submissions', statusCode: 200, latencyMs: 45, clientIp: '197.210.64.12', timestamp: '2026-07-19T02:35:00Z' },
-  { id: 'REQ-384', method: 'POST', url: '/api/v1/withdrawals/request', statusCode: 200, latencyMs: 120, clientIp: '102.89.44.12', timestamp: '2026-07-19T01:00:00Z' }
 ];
