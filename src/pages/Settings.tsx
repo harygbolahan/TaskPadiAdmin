@@ -19,6 +19,10 @@ interface SettingsProps {
   onAddAuditLog: (log: AuditLog) => void;
 }
 
+function generateAuditId(): string {
+  return `AUD-${Math.floor(1000 + Math.random() * 9000)}`;
+}
+
 export default function Settings({ onAddAuditLog }: SettingsProps) {
   const [settings, setSettings] = useState<Record<string, SettingEntry>>({});
   const [killSwitches, setKillSwitches] = useState<KillSwitch[]>([]);
@@ -58,7 +62,7 @@ export default function Settings({ onAddAuditLog }: SettingsProps) {
       setKillSwitches((prev) => prev.map((k) => (k.key === updated.key ? updated : k)));
 
       onAddAuditLog({
-        id: `AUD-${Math.floor(1000 + Math.random() * 9000)}`,
+        id: generateAuditId(),
         action: 'Toggle Kill Switch',
         details: `Set ${killSwitch.key} to ${updated.value ? 'ON' : 'OFF'}`,
         adminName: 'Super Admin',

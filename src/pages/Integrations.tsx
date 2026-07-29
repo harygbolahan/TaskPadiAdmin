@@ -327,24 +327,25 @@ function SourceDetailModal({ uuid, onClose, onChanged }: { uuid: string; onClose
   const [keyError, setKeyError] = useState('');
   const [revealedKey, setRevealedKey] = useState<{ prefix: string; plaintext: string } | null>(null);
   const [revokeBusyUuid, setRevokeBusyUuid] = useState<string | null>(null);
-
-  async function reload() {
-    setLoading(true);
-    setError('');
-    try {
-      const data = await integrationApi.showSource(uuid);
-      setDetail(data);
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setLoading(false);
-    }
-  }
+  const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
-    void reload();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [uuid]);
+    let cancelled = false;
+    async function load() {
+      setLoading(true);
+      setError('');
+      try {
+        const data = await integrationApi.showSource(uuid);
+        if (!cancelled) setDetail(data);
+      } catch (err) {
+        if (!cancelled) setError(errorMessage(err));
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+    void load();
+    return () => { cancelled = true; };
+  }, [uuid, refreshKey]);
 
   async function toggleStatus() {
     if (!detail) return;
@@ -399,7 +400,7 @@ function SourceDetailModal({ uuid, onClose, onChanged }: { uuid: string; onClose
       setRevealedKey({ prefix: result.key_prefix, plaintext: result.key });
       setKeyAbilities('');
       setKeyExpiresAt('');
-      await reload();
+      setRefreshKey((k) => k + 1);
       onChanged();
     } catch (err) {
       setKeyError(errorMessage(err));
@@ -412,7 +413,7 @@ function SourceDetailModal({ uuid, onClose, onChanged }: { uuid: string; onClose
     setRevokeBusyUuid(keyUuid);
     try {
       await integrationApi.revokeApiKey(uuid, keyUuid);
-      await reload();
+      setRefreshKey((k) => k + 1);
       onChanged();
     } catch (err) {
       setError(errorMessage(err));
@@ -878,31 +879,32 @@ function CampaignDetailModal({ uuid, onClose, onChanged }: { uuid: string; onClo
   const [busy, setBusy] = useState(false);
   const [rejectNote, setRejectNote] = useState('');
   const [showRejectForm, setShowRejectForm] = useState(false);
-
-  async function reload() {
-    setLoading(true);
-    setError('');
-    try {
-      const data = await integrationApi.showCampaign(uuid);
-      setDetail(data);
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setLoading(false);
-    }
-  }
+  const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
-    void reload();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [uuid]);
+    let cancelled = false;
+    async function load() {
+      setLoading(true);
+      setError('');
+      try {
+        const data = await integrationApi.showCampaign(uuid);
+        if (!cancelled) setDetail(data);
+      } catch (err) {
+        if (!cancelled) setError(errorMessage(err));
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+    void load();
+    return () => { cancelled = true; };
+  }, [uuid, refreshKey]);
 
   async function handleRetry() {
     setBusy(true);
     setError('');
     try {
       await integrationApi.retryCampaign(uuid);
-      await reload();
+      setRefreshKey((k) => k + 1);
       onChanged();
     } catch (err) {
       setError(errorMessage(err));
@@ -916,7 +918,7 @@ function CampaignDetailModal({ uuid, onClose, onChanged }: { uuid: string; onClo
     setError('');
     try {
       await integrationApi.rejectCampaign(uuid, rejectNote.trim() || undefined);
-      await reload();
+      setRefreshKey((k) => k + 1);
       onChanged();
       setShowRejectForm(false);
     } catch (err) {
