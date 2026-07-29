@@ -43,7 +43,7 @@ interface SidebarProps {
   setActiveTab: (tab: string) => void;
   submissions: Submission[];
   pendingWithdrawalsCount: number;
-  supportTickets: { status: string }[];
+  supportOpenCount: number;
   isMobile?: boolean;
   onCloseMobile?: () => void;
 }
@@ -53,7 +53,7 @@ export default function Sidebar({
   setActiveTab,
   submissions,
   pendingWithdrawalsCount,
-  supportTickets,
+  supportOpenCount,
   isMobile = false,
   onCloseMobile
 }: SidebarProps) {
@@ -166,11 +166,10 @@ export default function Sidebar({
       name: 'Communications',
       items: [
         { name: 'Announcements Banners', tabName: 'Announcements', icon: Zap },
-        { 
-          name: 'Support Tickets', 
-          tabName: 'Support Tickets', 
-          icon: MessageSquare, 
-          badge: (tickets: any[]) => tickets.filter(t => t.status === 'Open').length 
+        {
+          name: 'Support Tickets',
+          tabName: 'Support Tickets',
+          icon: MessageSquare,
         },
       ]
     },
@@ -192,9 +191,9 @@ export default function Sidebar({
   // Helper to fetch badge count based on item tabName
   const getBadgeCount = (item: typeof categories[0]['items'][0]) => {
     if (item.tabName === 'Withdrawals') return pendingWithdrawalsCount;
+    if (item.tabName === 'Support Tickets') return supportOpenCount;
     if ('badge' in item && typeof item.badge === 'function') {
       if (item.tabName === 'Task Submissions') return item.badge(submissions as any);
-      if (item.tabName === 'Support Tickets') return item.badge(supportTickets as any);
     }
     return 0;
   };

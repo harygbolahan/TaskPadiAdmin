@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { withdrawalApi } from '@/lib/api/withdrawal';
+import { supportApi } from '@/lib/api/support';
 
 // Import Types
 import type {
@@ -93,13 +94,6 @@ export default function App() {
   ]);
   const [showNotifications, setShowNotifications] = useState(false);
 
-  // Support Tickets State (Communications)
-  const [supportTickets, setSupportTickets] = useState([
-    { id: 'TCK-294', workerName: 'Mabrook Yusuf', subject: 'Withdrawal failed but balance debited', category: 'Payouts', message: 'I initiated a withdrawal of ₦15,000 to my Kuda Bank account, but the app crashed. The money was deducted but I did not receive credit. Please help!', status: 'Open', timestamp: '2026-07-19T01:10:00Z' },
-    { id: 'TCK-842', workerName: 'Priya Sharma', subject: 'Instagram Task Verification Error', category: 'Tasks', message: 'The automated API checker says I did not follow the sponsor handle, but I did. I uploaded screenshot proof.', status: 'Open', timestamp: '2026-07-18T22:45:00Z' },
-    { id: 'TCK-105', workerName: 'John Doe', subject: 'KYC Document upload failing', category: 'Security', message: 'I tried uploading my drivers license photo but it keeps returning a 413 error code. Is the size too large?', status: 'Resolved', timestamp: '2026-07-18T14:30:00Z' }
-  ]);
-
   // Keyboard shortcut listener for Dark Mode toggling (Press 'd')
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -145,6 +139,23 @@ export default function App() {
     return () => { cancelled = true; window.clearInterval(interval); };
   }, [status]);
 
+  // Live support-ticket count needing a human (not bot-handled ones — that's
+  // the number that should alarm an admin), same polling shape as above.
+  const [supportOpenCount, setSupportOpenCount] = useState(0);
+  useEffect(() => {
+    if (status !== 'authenticated') return;
+    let cancelled = false;
+    const refresh = () => {
+      supportApi
+        .listTickets({ mode: 'AWAITING_HUMAN', per_page: 1 })
+        .then(({ pageInfo }) => { if (!cancelled) setSupportOpenCount(pageInfo?.total ?? 0); })
+        .catch(() => {});
+    };
+    refresh();
+    const interval = window.setInterval(refresh, 60_000);
+    return () => { cancelled = true; window.clearInterval(interval); };
+  }, [status]);
+
   // ==========================================
   // Global Handlers
   // ==========================================
@@ -174,21 +185,6 @@ export default function App() {
     }, 2000);
   };
 
-  // Support Resolver
-  const handleResolveSupportTicket = (ticketId: string) => {
-    setSupportTickets(supportTickets.map(t => t.id === ticketId ? { ...t, status: 'Resolved' } : t));
-    
-    const tck = supportTickets.find(t => t.id === ticketId);
-    handleAddAuditLog({
-      id: `AUD-${Math.floor(1000 + Math.random() * 9000)}`,
-      action: 'Resolve Support Ticket',
-      details: `Resolved worker support ticket: ${ticketId} (${tck?.workerName})`,
-      adminName: 'Super Admin',
-      timestamp: new Date().toISOString(),
-      status: 'Success'
-    });
-  };
-
   if (status === 'guest') {
     return <LoginPage />;
   }
@@ -205,7 +201,7 @@ export default function App() {
           setActiveTab={(tab) => setActiveTab(tab as any)}
           submissions={submissions}
           pendingWithdrawalsCount={pendingWithdrawalsCount}
-          supportTickets={supportTickets}
+          supportOpenCount={supportOpenCount}
         />
       </div>
 
@@ -234,7 +230,7 @@ export default function App() {
                 setActiveTab={(tab) => setActiveTab(tab as any)}
                 submissions={submissions}
                 pendingWithdrawalsCount={pendingWithdrawalsCount}
-                supportTickets={supportTickets}
+                supportOpenCount={supportOpenCount}
                 isMobile
                 onCloseMobile={() => setIsMobileSidebarOpen(false)}
               />
@@ -518,10 +514,7 @@ export default function App() {
           )}
 
           {activeTab === 'Support Tickets' && (
-            <SupportTickets
-              supportTickets={supportTickets as any}
-              onResolveTicket={handleResolveSupportTicket}
-            />
+            <SupportTickets />
           )}
 
           {activeTab === 'Reports' && (
