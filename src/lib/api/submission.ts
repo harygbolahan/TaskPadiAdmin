@@ -45,7 +45,7 @@ export interface SubmissionDetail extends SubmissionListItem {
   proof_items?: SubmissionProofItem[]
 }
 
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "http://localhost:8001/api/v1"
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "https://taskfarm.bitrahq.com/api/v1"
 
 function extractPageInfo(meta: Record<string, unknown>): PageInfo | null {
   const pagination = meta.pagination as Record<string, unknown> | undefined
