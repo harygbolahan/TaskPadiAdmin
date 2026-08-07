@@ -34,7 +34,7 @@ export function getEcho(): Echo<"pusher"> | null {
     cluster: PUSHER_APP_CLUSTER,
     forceTLS: true,
     authorizer: (channel: { name: string }) => ({
-      authorize: (socketId: string, callback: (error: boolean, data: unknown) => void) => {
+      authorize: (socketId: string, callback: (error: Error | null, data: any) => void) => {
         const token = getStoredToken()
 
         fetch(`${API_BASE_URL}/broadcasting/auth`, {
@@ -47,8 +47,8 @@ export function getEcho(): Echo<"pusher"> | null {
           body: JSON.stringify({ socket_id: socketId, channel_name: channel.name }),
         })
           .then((response) => (response.ok ? response.json() : Promise.reject(new Error("Broadcast auth failed"))))
-          .then((data) => callback(false, data))
-          .catch(() => callback(true, null))
+          .then((data) => callback(null, data))
+          .catch((err: unknown) => callback(err instanceof Error ? err : new Error(String(err)), null))
       },
     }),
   })
