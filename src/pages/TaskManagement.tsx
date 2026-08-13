@@ -8,6 +8,7 @@ import {
   XCircle,
   CalendarClock,
   Users,
+  Link2,
   X,
   Loader2,
   ChevronLeft,
@@ -24,6 +25,7 @@ import type { AuditLog } from '../types/admin';
 import { ApiError } from '../lib/apiClient';
 import { taskApi, type TaskListItem, type TaskType, type TaskStatus } from '../lib/api/task';
 import { taskCategoryApi, type TaskCategory } from '../lib/api/taskCategory';
+import { taskTypeApi, type TaskType as TaskTypeConfig } from '../lib/api/taskType';
 
 interface TaskManagementProps {
   onAddAuditLog: (log: AuditLog) => void;
@@ -37,18 +39,6 @@ function errorMessage(err: unknown): string {
 function generateAuditId(): string {
   return `AUD-${Math.floor(1000 + Math.random() * 9000)}`;
 }
-
-const TASK_TYPES: { value: TaskType; label: string }[] = [
-  { value: 'INSTAGRAM_FOLLOW', label: 'Instagram Follow' },
-  { value: 'INSTAGRAM_LIKE', label: 'Instagram Like' },
-  { value: 'TIKTOK_FOLLOW', label: 'TikTok Follow' },
-  { value: 'TELEGRAM_JOIN', label: 'Telegram Join' },
-  { value: 'YOUTUBE_SUBSCRIBE', label: 'YouTube Subscribe' },
-  { value: 'WEBSITE_VISIT', label: 'Website Visit' },
-  { value: 'APP_DOWNLOAD', label: 'App Download' },
-  { value: 'POLL_VOTE', label: 'Poll Vote' },
-  { value: 'SURVEY', label: 'Survey' },
-];
 
 const STATUS_OPTIONS: TaskStatus[] = ['DRAFT', 'SCHEDULED', 'LIVE', 'PAUSED', 'SLOTS_EXHAUSTED', 'EXPIRED', 'COMPLETED', 'CANCELLED'];
 
@@ -88,12 +78,13 @@ export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
   const [categoryFilter, setCategoryFilter] = useState<string>('All');
 
   const [categories, setCategories] = useState<TaskCategory[]>([]);
+  const [taskTypes, setTaskTypes] = useState<TaskTypeConfig[]>([]);
   const [refreshKey, setRefreshKey] = useState(0);
   const [actionBusyUuid, setActionBusyUuid] = useState<string | null>(null);
   const [actionMessage, setActionMessage] = useState('');
 
   // Extend-expiry / raise-slots modal
-  const [fieldModal, setFieldModal] = useState<{ task: TaskListItem; kind: 'extend' | 'raise' } | null>(null);
+  const [fieldModal, setFieldModal] = useState<{ task: TaskListItem; kind: 'extend' | 'raise' | 'url' } | null>(null);
   const [fieldValue, setFieldValue] = useState('');
   const [fieldBusy, setFieldBusy] = useState(false);
   const [fieldError, setFieldError] = useState('');
@@ -122,6 +113,18 @@ export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
       }
     }
     void loadCategories();
+  }, [refreshKey]);
+
+  useEffect(() => {
+    async function loadTaskTypes() {
+      try {
+        const data = await taskTypeApi.list();
+        setTaskTypes(data.filter((t) => t.is_active));
+      } catch {
+        // task type list failure is non-fatal
+      }
+    }
+    void loadTaskTypes();
   }, [refreshKey]);
 
   // Debounce search
@@ -212,6 +215,28 @@ export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
     }
   }
 
+  async function handlePublishTask(task: TaskListItem) {
+    setActionBusyUuid(task.uuid);
+    try {
+      await taskApi.publish(task.uuid);
+      setActionMessage(`Task "${task.title}" published.`);
+      onAddAuditLog({
+        id: generateAuditId(),
+        action: 'Publish Task',
+        details: `Published task ${task.uuid} ("${task.title}").`,
+        adminName: 'Super Admin',
+        timestamp: new Date().toISOString(),
+        status: 'Success',
+      });
+      setRefreshKey((k) => k + 1);
+    } catch (err) {
+      setActionMessage(errorMessage(err));
+    } finally {
+      setActionBusyUuid(null);
+      setTimeout(() => setActionMessage(''), 3500);
+    }
+  }
+
   async function handleCancelTask(task: TaskListItem) {
     if (!confirm(`Are you sure you want to cancel "${task.title}"? Unused slots will be refunded to sponsor.`)) return;
     setActionBusyUuid(task.uuid);
@@ -235,6 +260,12 @@ export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
     }
   }
 
+  function openFieldModal(task: TaskListItem, kind: 'extend' | 'raise' | 'url') {
+    setFieldModal({ task, kind });
+    setFieldValue(kind === 'url' ? task.target_url : '');
+    setFieldError('');
+  }
+
   async function submitFieldModal() {
     if (!fieldModal) return;
     const val = fieldValue.trim();
@@ -249,7 +280,7 @@ export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
         const iso = new Date(val).toISOString();
         await taskApi.extendExpiry(fieldModal.task.uuid, iso);
         setActionMessage(`Extended expiry date for "${fieldModal.task.title}".`);
-      } else {
+      } else if (fieldModal.kind === 'raise') {
         const delta = parseInt(val, 10);
         if (!Number.isFinite(delta) || delta <= 0) {
           setFieldError('Enter a positive integer delta.');
@@ -258,6 +289,9 @@ export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
         }
         await taskApi.raiseSlots(fieldModal.task.uuid, delta);
         setActionMessage(`Added ${delta} extra slots for "${fieldModal.task.title}".`);
+      } else {
+        await taskApi.update(fieldModal.task.uuid, { target_url: val });
+        setActionMessage(`Updated target URL for "${fieldModal.task.title}".`);
       }
       setFieldModal(null);
       setFieldValue('');
@@ -288,9 +322,9 @@ export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
         title: newTitle.trim(),
         instructions: newInstructions.trim(),
         target_url: newTargetUrl.trim() || undefined,
-        reward_amount_kobo: Math.round(rewardNaira * 100),
+        reward_kobo: Math.round(rewardNaira * 100),
         total_slots: totalSlots,
-        max_submissions_per_worker: parseInt(newMaxPerWorker, 10) || 1,
+        max_per_worker: parseInt(newMaxPerWorker, 10) || 1,
         expires_at: newExpiresAt ? new Date(newExpiresAt).toISOString() : undefined,
       });
 
@@ -469,9 +503,9 @@ export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
               className="text-sm bg-muted/40 rounded-xl px-3.5 py-2.5 font-medium focus:outline-none text-foreground border-none cursor-pointer hover:bg-muted/60 transition-colors"
             >
               <option value="All">All Task Types</option>
-              {TASK_TYPES.map((tt) => (
-                <option key={tt.value} value={tt.value}>
-                  {tt.label}
+              {taskTypes.map((tt) => (
+                <option key={tt.code} value={tt.code}>
+                  {tt.name}
                 </option>
               ))}
             </select>
@@ -545,7 +579,7 @@ export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
               </div>
             ) : (
               tasks.map((task) => {
-                const filledRatio = task.total_slots > 0 ? (task.filled_slots / task.total_slots) * 100 : 0;
+                const filledRatio = task.total_slots > 0 ? (task.slots_taken / task.total_slots) * 100 : 0;
                 return (
                   <motion.div
                     layout
@@ -579,13 +613,13 @@ export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
                         <div>
                           <span className="text-muted-foreground block text-[10px] uppercase font-semibold">Reward / Slot</span>
                           <span className="font-bold font-mono text-emerald-600 dark:text-emerald-400 text-sm">
-                            {task.reward_amount.formatted}
+                            {task.reward.formatted}
                           </span>
                         </div>
                         <div>
                           <span className="text-muted-foreground block text-[10px] uppercase font-semibold">Filled Slots</span>
                           <span className="font-bold font-mono text-foreground text-sm">
-                            {task.filled_slots} / {task.total_slots}
+                            {task.slots_taken} / {task.total_slots}
                           </span>
                         </div>
                       </div>
@@ -602,7 +636,7 @@ export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
                         </div>
                         <div className="flex justify-between text-[10px] text-muted-foreground font-mono">
                           <span>{Math.round(filledRatio)}% filled</span>
-                          <span>Max {task.max_submissions_per_worker}/worker</span>
+                          <span>Max {task.max_per_worker}/worker</span>
                         </div>
                       </div>
                     </div>
@@ -611,19 +645,28 @@ export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
                     <div className="pt-3 border-t border-border/30 flex items-center justify-between gap-2">
                       <div className="flex items-center gap-1.5">
                         <button
-                          onClick={() => setFieldModal({ task, kind: 'extend' })}
+                          onClick={() => openFieldModal(task, 'extend')}
                           className="p-1.5 text-muted-foreground hover:text-foreground bg-muted/40 hover:bg-muted rounded-lg transition-colors cursor-pointer"
                           title="Extend Expiry Date"
                         >
                           <CalendarClock className="size-4" />
                         </button>
                         <button
-                          onClick={() => setFieldModal({ task, kind: 'raise' })}
+                          onClick={() => openFieldModal(task, 'raise')}
                           className="p-1.5 text-muted-foreground hover:text-foreground bg-muted/40 hover:bg-muted rounded-lg transition-colors cursor-pointer"
                           title="Raise Total Slots"
                         >
                           <Users className="size-4" />
                         </button>
+                        {(task.status === 'DRAFT' || task.status === 'SCHEDULED') && (
+                          <button
+                            onClick={() => openFieldModal(task, 'url')}
+                            className="p-1.5 text-muted-foreground hover:text-foreground bg-muted/40 hover:bg-muted rounded-lg transition-colors cursor-pointer"
+                            title="Edit Target URL"
+                          >
+                            <Link2 className="size-4" />
+                          </button>
+                        )}
                         {task.target_url && (
                           <a
                             href={task.target_url}
@@ -638,7 +681,16 @@ export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
                       </div>
 
                       <div className="flex items-center gap-2">
-                        {task.status === 'LIVE' ? (
+                        {task.status === 'DRAFT' || task.status === 'SCHEDULED' ? (
+                          <button
+                            onClick={() => void handlePublishTask(task)}
+                            disabled={actionBusyUuid === task.uuid}
+                            className="bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 font-bold rounded-xl text-xs px-2.5 py-1.5 border border-emerald-500/20 transition-all cursor-pointer flex items-center gap-1 disabled:opacity-40"
+                          >
+                            {actionBusyUuid === task.uuid ? <Loader2 className="size-3.5 animate-spin" /> : <Play className="size-3.5" />}
+                            Publish
+                          </button>
+                        ) : task.status === 'LIVE' ? (
                           <button
                             onClick={() => void handleTogglePause(task)}
                             disabled={actionBusyUuid === task.uuid}
@@ -709,10 +761,10 @@ export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
                       </td>
                       <td className="p-4 font-mono font-bold text-primary text-xs">{task.type}</td>
                       <td className="p-4 text-center font-mono font-bold text-emerald-600 dark:text-emerald-400">
-                        {task.reward_amount.formatted}
+                        {task.reward.formatted}
                       </td>
                       <td className="p-4 text-center font-mono font-bold text-foreground">
-                        {task.filled_slots} / {task.total_slots}
+                        {task.slots_taken} / {task.total_slots}
                       </td>
                       <td className="p-4 text-center">
                         <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${statusBadgeClasses(task.status)}`}>
@@ -721,7 +773,14 @@ export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
                       </td>
                       <td className="p-4 text-right">
                         <div className="flex items-center justify-end gap-1.5">
-                          {task.status === 'LIVE' ? (
+                          {task.status === 'DRAFT' || task.status === 'SCHEDULED' ? (
+                            <button
+                              onClick={() => void handlePublishTask(task)}
+                              className="bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 font-bold rounded-lg text-xs px-2.5 py-1 transition-all cursor-pointer"
+                            >
+                              Publish
+                            </button>
+                          ) : task.status === 'LIVE' ? (
                             <button
                               onClick={() => void handleTogglePause(task)}
                               className="bg-amber-500/10 hover:bg-amber-500/20 text-amber-600 dark:text-amber-400 font-bold rounded-lg text-xs px-2.5 py-1 transition-all cursor-pointer"
@@ -736,8 +795,16 @@ export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
                               Resume
                             </button>
                           ) : null}
+                          {(task.status === 'DRAFT' || task.status === 'SCHEDULED') && (
+                            <button
+                              onClick={() => openFieldModal(task, 'url')}
+                              className="bg-muted hover:bg-muted/80 text-foreground font-bold rounded-lg text-xs px-2.5 py-1 transition-all cursor-pointer"
+                            >
+                              Edit URL
+                            </button>
+                          )}
                           <button
-                            onClick={() => setFieldModal({ task, kind: 'extend' })}
+                            onClick={() => openFieldModal(task, 'extend')}
                             className="bg-muted hover:bg-muted/80 text-foreground font-bold rounded-lg text-xs px-2.5 py-1 transition-all cursor-pointer"
                           >
                             Extend
@@ -830,9 +897,9 @@ export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
                         onChange={(e) => setNewType(e.target.value as TaskType)}
                         className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none cursor-pointer"
                       >
-                        {TASK_TYPES.map((tt) => (
-                          <option key={tt.value} value={tt.value}>
-                            {tt.label}
+                        {taskTypes.map((tt) => (
+                          <option key={tt.code} value={tt.code}>
+                            {tt.name}
                           </option>
                         ))}
                       </select>
@@ -982,7 +1049,7 @@ export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
             >
               <div className="flex items-center justify-between">
                 <h3 className="font-heading font-bold text-base text-foreground">
-                  {fieldModal.kind === 'extend' ? 'Extend Task Expiry Date' : 'Raise Total Task Slots'}
+                  {fieldModal.kind === 'extend' ? 'Extend Task Expiry Date' : fieldModal.kind === 'raise' ? 'Raise Total Task Slots' : 'Edit Target URL'}
                 </h3>
                 <button
                   onClick={() => setFieldModal(null)}
@@ -998,11 +1065,11 @@ export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
 
               <div>
                 <label className="text-xs font-bold text-muted-foreground uppercase block mb-1">
-                  {fieldModal.kind === 'extend' ? 'New Expiry Timestamp' : 'Extra Slots to Add'}
+                  {fieldModal.kind === 'extend' ? 'New Expiry Timestamp' : fieldModal.kind === 'raise' ? 'Extra Slots to Add' : 'New Target URL'}
                 </label>
                 <input
-                  type={fieldModal.kind === 'extend' ? 'datetime-local' : 'number'}
-                  placeholder={fieldModal.kind === 'extend' ? '' : 'e.g. 50'}
+                  type={fieldModal.kind === 'extend' ? 'datetime-local' : fieldModal.kind === 'raise' ? 'number' : 'url'}
+                  placeholder={fieldModal.kind === 'raise' ? 'e.g. 50' : fieldModal.kind === 'url' ? 'https://...' : ''}
                   value={fieldValue}
                   onChange={(e) => setFieldValue(e.target.value)}
                   className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"

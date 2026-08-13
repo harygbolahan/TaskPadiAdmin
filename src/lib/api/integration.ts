@@ -8,6 +8,7 @@ export interface IntegrationSourceListItem {
   name: string
   kind: string
   status: IntegrationSourceStatus
+  auto_publish: boolean
   has_webhook_secret: boolean
   active_key_count: number
 }
@@ -27,9 +28,19 @@ export interface IntegrationSourceDetail {
   name: string
   kind: string
   status: IntegrationSourceStatus
+  auto_publish: boolean
   config: Record<string, unknown> | null
   has_webhook_secret: boolean
+  balance_kobo: number
   api_keys: ApiKeySummary[]
+}
+
+export interface IntegrationSourceFundingItem {
+  uuid: string
+  external_ref: string
+  amount_kobo: number
+  status: string
+  created_at: string | null
 }
 
 export interface WebhookListItem {
@@ -110,7 +121,7 @@ function showSource(uuid: string): Promise<IntegrationSourceDetail> {
   return apiRequest<IntegrationSourceDetail>(`/admin/integration-sources/${uuid}`)
 }
 
-function updateSource(uuid: string, input: { name?: string; status?: IntegrationSourceStatus; config?: Record<string, unknown> }): Promise<{ uuid: string }> {
+function updateSource(uuid: string, input: { name?: string; status?: IntegrationSourceStatus; auto_publish?: boolean; config?: Record<string, unknown> }): Promise<{ uuid: string }> {
   return apiRequest<{ uuid: string }>(`/admin/integration-sources/${uuid}`, { method: "PUT", body: input })
 }
 
@@ -124,6 +135,16 @@ function issueApiKey(uuid: string, input: { abilities: string[]; expires_at?: st
 
 function revokeApiKey(sourceUuid: string, keyUuid: string): Promise<{ uuid: string; revoked: true }> {
   return apiRequest<{ uuid: string; revoked: true }>(`/admin/integration-sources/${sourceUuid}/api-keys/${keyUuid}/revoke`, { method: "POST" })
+}
+
+export interface ListSourceFundingsParams {
+  page?: number
+  per_page?: number
+}
+
+async function fundings(sourceUuid: string, params: ListSourceFundingsParams = {}): Promise<{ data: IntegrationSourceFundingItem[]; pageInfo: PageInfo | null }> {
+  const result = await apiRequestPaginated<IntegrationSourceFundingItem[]>(`/admin/integration-sources/${sourceUuid}/fundings${buildQuery(params)}`)
+  return { data: result.data, pageInfo: extractPageInfo(result.meta) }
 }
 
 // --- Webhook inbox ---------------------------------------------------------
@@ -185,6 +206,7 @@ export const integrationApi = {
   rotateWebhookSecret,
   issueApiKey,
   revokeApiKey,
+  fundings,
   listWebhooks,
   replayWebhook,
   ignoreWebhook,

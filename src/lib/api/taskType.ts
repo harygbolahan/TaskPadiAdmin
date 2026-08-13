@@ -1,5 +1,14 @@
 import { apiRequest } from "@/lib/apiClient"
 
+export type SocialPlatform = "INSTAGRAM" | "TIKTOK" | "TELEGRAM" | "YOUTUBE" | "X" | "FACEBOOK"
+
+export interface ProofRequirement {
+  kind: "SCREENSHOT" | "TEXT" | "URL"
+  required: boolean
+  label: string | null
+  hint: string | null
+}
+
 export interface TaskType {
   uuid: string
   code: string
@@ -7,6 +16,11 @@ export interface TaskType {
   description: string | null
   icon: string | null
   platform: string | null
+  default_reward_kobo: number | null
+  allowed_host_suffixes: string[] | null
+  required_worker_platform: SocialPlatform | null
+  default_proof_requirements: ProofRequirement[] | null
+  submission_hints: Record<string, unknown> | null
   sort_order: number
   is_active: boolean
   task_count: number
@@ -22,6 +36,10 @@ export interface CreateTaskTypePayload {
   description?: string | null
   icon?: string | null
   platform?: string | null
+  default_reward_kobo?: number | null
+  allowed_host_suffixes?: string[] | null
+  required_worker_platform?: SocialPlatform | null
+  default_proof_requirements?: ProofRequirement[] | null
   sort_order?: number
 }
 
@@ -35,6 +53,10 @@ export interface UpdateTaskTypePayload {
   description?: string | null
   icon?: string | null
   platform?: string | null
+  default_reward_kobo?: number | null
+  allowed_host_suffixes?: string[] | null
+  required_worker_platform?: SocialPlatform | null
+  default_proof_requirements?: ProofRequirement[] | null
   sort_order?: number
   is_active?: boolean
 }

@@ -1,16 +1,9 @@
 import { apiRequest, apiRequestPaginated } from "@/lib/apiClient"
 import type { PageInfo } from "@/lib/api/worker"
 
-export type TaskType =
-  | "INSTAGRAM_FOLLOW"
-  | "INSTAGRAM_LIKE"
-  | "TIKTOK_FOLLOW"
-  | "TELEGRAM_JOIN"
-  | "YOUTUBE_SUBSCRIBE"
-  | "WEBSITE_VISIT"
-  | "APP_DOWNLOAD"
-  | "POLL_VOTE"
-  | "SURVEY"
+// Task types are admin-managed (see lib/api/taskType.ts), not a fixed set —
+// this is a plain string, not a union of literals.
+export type TaskType = string
 
 export type TaskStatus = "DRAFT" | "SCHEDULED" | "LIVE" | "PAUSED" | "SLOTS_EXHAUSTED" | "EXPIRED" | "COMPLETED" | "CANCELLED"
 
@@ -28,13 +21,10 @@ export interface TaskListItem {
   target_url: string
   status: TaskStatus
   reward: Money
-  reward_amount: Money
   total_slots: number
   slots_taken: number
   slots_remaining: number
-  filled_slots: number
   max_per_worker: number
-  max_submissions_per_worker: number
   published_at: string | null
   expires_at: string | null
   created_at: string | null
@@ -107,10 +97,8 @@ export interface CreateTaskPayload {
   instructions: string
   target_url?: string
   reward_kobo?: number
-  reward_amount_kobo?: number
   total_slots: number
   max_per_worker?: number
-  max_submissions_per_worker?: number
   expires_at?: string
 }
 

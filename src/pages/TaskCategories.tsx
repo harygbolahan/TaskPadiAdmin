@@ -11,7 +11,9 @@ import {
   List,
   FolderOpen,
   CheckCircle2,
-  XCircle
+  XCircle,
+  Copy,
+  Check
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import type { AuditLog } from '../types/admin';
@@ -32,6 +34,32 @@ function slugify(name: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/(^-|-$)/g, '');
+}
+
+/** Small inline UUID chip with a click-to-copy button — used so an external
+ * partner (CampaignHQ) can be handed a category's UUID for mapping. */
+function CopyableUuid({ uuid, className = '' }: { uuid: string; className?: string }) {
+  const [copied, setCopied] = useState(false);
+
+  function handleCopy(e: React.MouseEvent) {
+    e.stopPropagation();
+    void navigator.clipboard.writeText(uuid);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  }
+
+  return (
+    <span className={`inline-flex items-center gap-1 text-[10px] font-mono text-muted-foreground/80 ${className}`}>
+      {uuid}
+      <button
+        onClick={handleCopy}
+        title="Copy UUID"
+        className="p-0.5 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-all cursor-pointer border-none bg-transparent shrink-0"
+      >
+        {copied ? <Check className="size-3 text-emerald-500" /> : <Copy className="size-3" />}
+      </button>
+    </span>
+  );
 }
 
 export default function TaskCategories({ onAddAuditLog }: TaskCategoriesProps) {
@@ -357,9 +385,10 @@ export default function TaskCategories({ onAddAuditLog }: TaskCategoriesProps) {
                         <div className="size-11 rounded-2xl bg-primary/10 text-primary font-bold text-base flex items-center justify-center shrink-0 border border-primary/20">
                           {cat.icon ? <span>{cat.icon}</span> : <FolderOpen className="size-5" />}
                         </div>
-                        <div>
+                        <div className="min-w-0">
                           <h3 className="font-heading font-bold text-base text-foreground leading-snug">{cat.name}</h3>
                           <span className="text-xs text-muted-foreground font-mono block">slug: {cat.slug}</span>
+                          <CopyableUuid uuid={cat.uuid} className="mt-1" />
                         </div>
                       </div>
 
@@ -440,7 +469,10 @@ export default function TaskCategories({ onAddAuditLog }: TaskCategoriesProps) {
                       <td className="p-4">
                         <div className="flex items-center gap-3">
                           <span className="text-base">{cat.icon ?? '📁'}</span>
-                          <span className="font-bold text-foreground">{cat.name}</span>
+                          <div className="min-w-0">
+                            <span className="font-bold text-foreground block">{cat.name}</span>
+                            <CopyableUuid uuid={cat.uuid} />
+                          </div>
                         </div>
                       </td>
                       <td className="p-4 font-mono text-muted-foreground">{cat.slug}</td>

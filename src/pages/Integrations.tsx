@@ -20,11 +20,16 @@ import {
   integrationApi,
   type IntegrationSourceListItem,
   type IntegrationSourceDetail,
+  type IntegrationSourceFundingItem,
   type WebhookListItem,
   type CampaignListItem,
   type CampaignDetail,
   type PageInfo,
 } from '../lib/api/integration';
+
+function formatNaira(kobo: number): string {
+  return `₦${(kobo / 100).toLocaleString()}`;
+}
 
 function errorMessage(err: unknown): string {
   if (err instanceof ApiError) return err.message;
@@ -169,15 +174,16 @@ function SourcesTab() {
                 <th className="p-4">Name / Code</th>
                 <th className="p-4">Kind</th>
                 <th className="p-4 text-center">Status</th>
+                <th className="p-4 text-center">Auto-Publish</th>
                 <th className="p-4 text-center">Webhook Secret</th>
                 <th className="p-4 text-center">Active Keys</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border/20 text-xs sm:text-sm">
               {loading ? (
-                <tr><td colSpan={5} className="p-12 text-center"><Loader2 className="size-6 animate-spin text-primary inline" /></td></tr>
+                <tr><td colSpan={6} className="p-12 text-center"><Loader2 className="size-6 animate-spin text-primary inline" /></td></tr>
               ) : filtered.length === 0 ? (
-                <tr><td colSpan={5} className="p-12 text-center text-muted-foreground">No integration sources found.</td></tr>
+                <tr><td colSpan={6} className="p-12 text-center text-muted-foreground">No integration sources found.</td></tr>
               ) : (
                 filtered.map((s) => (
                   <tr
@@ -191,6 +197,13 @@ function SourcesTab() {
                     </td>
                     <td className="p-4 font-mono text-muted-foreground">{s.kind}</td>
                     <td className="p-4 text-center"><StatusPill status={s.status} /></td>
+                    <td className="p-4 text-center">
+                      {s.auto_publish ? (
+                        <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400">ON</span>
+                      ) : (
+                        <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-muted text-muted-foreground">OFF</span>
+                      )}
+                    </td>
                     <td className="p-4 text-center">
                       {s.has_webhook_secret ? (
                         <Check className="size-4 text-emerald-500 inline" />
@@ -317,6 +330,7 @@ function SourceDetailModal({ uuid, onClose, onChanged }: { uuid: string; onClose
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [statusBusy, setStatusBusy] = useState(false);
+  const [autoPublishBusy, setAutoPublishBusy] = useState(false);
   const [revealedSecret, setRevealedSecret] = useState<string | null>(null);
   const [secretBusy, setSecretBusy] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -328,6 +342,12 @@ function SourceDetailModal({ uuid, onClose, onChanged }: { uuid: string; onClose
   const [revealedKey, setRevealedKey] = useState<{ prefix: string; plaintext: string } | null>(null);
   const [revokeBusyUuid, setRevokeBusyUuid] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
+
+  const [fundings, setFundings] = useState<IntegrationSourceFundingItem[]>([]);
+  const [fundingsPageInfo, setFundingsPageInfo] = useState<PageInfo | null>(null);
+  const [fundingsPage, setFundingsPage] = useState(1);
+  const [fundingsLoading, setFundingsLoading] = useState(true);
+  const [fundingsError, setFundingsError] = useState('');
 
   useEffect(() => {
     let cancelled = false;
@@ -347,6 +367,27 @@ function SourceDetailModal({ uuid, onClose, onChanged }: { uuid: string; onClose
     return () => { cancelled = true; };
   }, [uuid, refreshKey]);
 
+  useEffect(() => {
+    let cancelled = false;
+    async function loadFundings() {
+      setFundingsLoading(true);
+      setFundingsError('');
+      try {
+        const res = await integrationApi.fundings(uuid, { page: fundingsPage, per_page: 10 });
+        if (!cancelled) {
+          setFundings(res.data);
+          setFundingsPageInfo(res.pageInfo);
+        }
+      } catch (err) {
+        if (!cancelled) setFundingsError(errorMessage(err));
+      } finally {
+        if (!cancelled) setFundingsLoading(false);
+      }
+    }
+    void loadFundings();
+    return () => { cancelled = true; };
+  }, [uuid, fundingsPage, refreshKey]);
+
   async function toggleStatus() {
     if (!detail) return;
     setStatusBusy(true);
@@ -359,6 +400,21 @@ function SourceDetailModal({ uuid, onClose, onChanged }: { uuid: string; onClose
       setError(errorMessage(err));
     } finally {
       setStatusBusy(false);
+    }
+  }
+
+  async function toggleAutoPublish() {
+    if (!detail) return;
+    setAutoPublishBusy(true);
+    try {
+      const next = !detail.auto_publish;
+      await integrationApi.updateSource(uuid, { auto_publish: next });
+      setDetail({ ...detail, auto_publish: next });
+      onChanged();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setAutoPublishBusy(false);
     }
   }
 
@@ -445,6 +501,16 @@ function SourceDetailModal({ uuid, onClose, onChanged }: { uuid: string; onClose
           <div className="text-sm text-rose-500 font-semibold">{error}</div>
         ) : detail ? (
           <div className="space-y-5">
+            <div className="bg-primary/10 border border-primary/20 rounded-xl p-4 flex items-center justify-between">
+              <div>
+                <span className="text-[10px] font-bold text-primary uppercase tracking-wider block">Funded Balance</span>
+                <span className="text-2xl font-bold font-mono text-foreground leading-tight">{formatNaira(detail.balance_kobo)}</span>
+              </div>
+              <span className="text-xs text-muted-foreground max-w-[45%] text-right">
+                Available for this source's tasks to draw escrow against.
+              </span>
+            </div>
+
             <div className="flex items-center justify-between bg-muted/20 rounded-xl p-3.5">
               <div className="flex items-center gap-2">
                 <StatusPill status={detail.status} />
@@ -457,6 +523,27 @@ function SourceDetailModal({ uuid, onClose, onChanged }: { uuid: string; onClose
               >
                 {statusBusy && <Loader2 className="size-3 animate-spin" />}
                 {detail.status === 'ACTIVE' ? 'Pause' : 'Activate'}
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between bg-muted/20 rounded-xl p-3.5">
+              <div className="flex items-center gap-2">
+                <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${detail.auto_publish ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400' : 'bg-muted text-muted-foreground'}`}>
+                  {detail.auto_publish ? 'AUTO-PUBLISH ON' : 'AUTO-PUBLISH OFF'}
+                </span>
+                <span className="text-xs text-muted-foreground max-w-[60%]">
+                  {detail.auto_publish
+                    ? 'Incoming campaigns go LIVE immediately, no manual review.'
+                    : 'Incoming campaigns land as DRAFT until an admin publishes them.'}
+                </span>
+              </div>
+              <button
+                onClick={() => void toggleAutoPublish()}
+                disabled={autoPublishBusy}
+                className="bg-card border border-border/60 hover:bg-muted text-foreground text-xs font-bold px-3 py-1.5 rounded-lg transition-all cursor-pointer disabled:opacity-40 flex items-center gap-1.5"
+              >
+                {autoPublishBusy && <Loader2 className="size-3 animate-spin" />}
+                {detail.auto_publish ? 'Turn Off' : 'Turn On'}
               </button>
             </div>
 
@@ -565,6 +652,69 @@ function SourceDetailModal({ uuid, onClose, onChanged }: { uuid: string; onClose
                 </button>
               </form>
               {keyError && <div className="text-xs text-rose-500 font-semibold mt-1.5">{keyError}</div>}
+            </div>
+
+            {/* Funding history */}
+            <div className="border-t border-border/40 pt-4">
+              <span className="text-sm font-bold text-foreground block mb-2">Funding History</span>
+
+              {fundingsError && <div className="text-xs text-rose-500 font-semibold mb-2">{fundingsError}</div>}
+
+              <div className="border border-border/40 rounded-xl overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse min-w-[420px]">
+                    <thead>
+                      <tr className="bg-muted/40 border-b border-border/40 text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">
+                        <th className="p-2.5">External Ref</th>
+                        <th className="p-2.5 text-right">Amount</th>
+                        <th className="p-2.5 text-center">Status</th>
+                        <th className="p-2.5 text-right">Received</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border/20 text-xs">
+                      {fundingsLoading ? (
+                        <tr><td colSpan={4} className="p-6 text-center"><Loader2 className="size-4 animate-spin text-primary inline" /></td></tr>
+                      ) : fundings.length === 0 ? (
+                        <tr><td colSpan={4} className="p-6 text-center text-muted-foreground">No fundings recorded yet for this source.</td></tr>
+                      ) : (
+                        fundings.map((f) => (
+                          <tr key={f.uuid} className="hover:bg-muted/30 transition-all">
+                            <td className="p-2.5 font-mono text-muted-foreground">{f.external_ref}</td>
+                            <td className="p-2.5 text-right font-mono font-bold text-foreground">{formatNaira(f.amount_kobo)}</td>
+                            <td className="p-2.5 text-center"><StatusPill status={f.status} /></td>
+                            <td className="p-2.5 text-right font-mono text-muted-foreground">{formatDateTime(f.created_at)}</td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {fundingsPageInfo && fundingsPageInfo.lastPage > 1 && (
+                <div className="flex items-center justify-between gap-3 text-xs mt-2">
+                  <span className="text-muted-foreground">
+                    Page <strong className="text-foreground">{fundingsPageInfo.currentPage}</strong> of{' '}
+                    <strong className="text-foreground">{fundingsPageInfo.lastPage}</strong> — <strong className="text-foreground">{fundingsPageInfo.total}</strong> total
+                  </span>
+                  <div className="flex gap-1.5">
+                    <button
+                      disabled={fundingsPage === 1}
+                      onClick={() => setFundingsPage((p) => p - 1)}
+                      className="bg-muted hover:bg-muted/80 text-foreground rounded-lg px-2.5 py-1.5 disabled:opacity-40 font-bold transition-all border-none cursor-pointer flex items-center gap-1"
+                    >
+                      <ChevronLeft className="size-3.5" /> Prev
+                    </button>
+                    <button
+                      disabled={fundingsPage === fundingsPageInfo.lastPage}
+                      onClick={() => setFundingsPage((p) => p + 1)}
+                      className="bg-muted hover:bg-muted/80 text-foreground rounded-lg px-2.5 py-1.5 disabled:opacity-40 font-bold transition-all border-none cursor-pointer flex items-center gap-1"
+                    >
+                      Next <ChevronRight className="size-3.5" />
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         ) : null}

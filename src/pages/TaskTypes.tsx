@@ -16,7 +16,7 @@ import {
 import { motion, AnimatePresence } from 'framer-motion';
 import type { AuditLog } from '../types/admin';
 import { ApiError } from '../lib/apiClient';
-import { taskTypeApi, type TaskType } from '../lib/api/taskType';
+import { taskTypeApi, type TaskType, type SocialPlatform, type ProofRequirement } from '../lib/api/taskType';
 
 interface TaskTypesProps {
   onAddAuditLog: (log: AuditLog) => void;
@@ -26,17 +26,9 @@ function generateAuditId(): string {
   return `AUD-${Math.floor(1000 + Math.random() * 9000)}`;
 }
 
-const TASK_TYPE_CODES: { value: string; label: string }[] = [
-  { value: 'INSTAGRAM_FOLLOW', label: 'Instagram Follow' },
-  { value: 'INSTAGRAM_LIKE', label: 'Instagram Like' },
-  { value: 'TIKTOK_FOLLOW', label: 'TikTok Follow' },
-  { value: 'TELEGRAM_JOIN', label: 'Telegram Join' },
-  { value: 'YOUTUBE_SUBSCRIBE', label: 'YouTube Subscribe' },
-  { value: 'WEBSITE_VISIT', label: 'Website Visit' },
-  { value: 'APP_DOWNLOAD', label: 'App Download' },
-  { value: 'POLL_VOTE', label: 'Poll Vote' },
-  { value: 'SURVEY', label: 'Survey' },
-];
+const WORKER_PLATFORMS: SocialPlatform[] = ['INSTAGRAM', 'TIKTOK', 'TELEGRAM', 'YOUTUBE', 'X', 'FACEBOOK'];
+const PROOF_KINDS: ProofRequirement['kind'][] = ['SCREENSHOT', 'TEXT', 'URL'];
+const CODE_FORMAT = /^[A-Z][A-Z0-9_]*$/;
 
 function errorMessage(err: unknown): string {
   if (err instanceof ApiError) return err.message;
@@ -57,7 +49,14 @@ export default function TaskTypes({ onAddAuditLog }: TaskTypesProps) {
   const [formDescription, setFormDescription] = useState('');
   const [formIcon, setFormIcon] = useState('');
   const [formPlatform, setFormPlatform] = useState('');
+  const [formDefaultRewardKobo, setFormDefaultRewardKobo] = useState('');
   const [formSortOrder, setFormSortOrder] = useState('');
+  const [formAllowedHosts, setFormAllowedHosts] = useState('');
+  const [formWorkerPlatform, setFormWorkerPlatform] = useState<SocialPlatform | ''>('');
+  const [formProofKind, setFormProofKind] = useState<ProofRequirement['kind']>('SCREENSHOT');
+  const [formProofLabel, setFormProofLabel] = useState('');
+  const [formProofHint, setFormProofHint] = useState('');
+  const [formProofRequired, setFormProofRequired] = useState(true);
   const [formError, setFormError] = useState('');
   const [formBusy, setFormBusy] = useState(false);
 
@@ -85,19 +84,22 @@ export default function TaskTypes({ onAddAuditLog }: TaskTypesProps) {
     };
   }, [refreshKey]);
 
-  const availableCodes = useMemo(() => {
-    return TASK_TYPE_CODES.filter((c) => !types.some((t) => t.code === c.value));
-  }, [types]);
-
   function openCreate() {
     setModalMode('create');
     setEditingUuid(null);
-    setFormCode(availableCodes[0]?.value ?? '');
+    setFormCode('');
     setFormName('');
     setFormDescription('');
     setFormIcon('');
     setFormPlatform('');
+    setFormDefaultRewardKobo('');
     setFormSortOrder('');
+    setFormAllowedHosts('');
+    setFormWorkerPlatform('');
+    setFormProofKind('SCREENSHOT');
+    setFormProofLabel('');
+    setFormProofHint('');
+    setFormProofRequired(true);
     setFormError('');
   }
 
@@ -109,7 +111,15 @@ export default function TaskTypes({ onAddAuditLog }: TaskTypesProps) {
     setFormDescription(type.description ?? '');
     setFormIcon(type.icon ?? '');
     setFormPlatform(type.platform ?? '');
+    setFormDefaultRewardKobo(type.default_reward_kobo != null ? String(type.default_reward_kobo) : '');
     setFormSortOrder(String(type.sort_order));
+    setFormAllowedHosts((type.allowed_host_suffixes ?? []).join(', '));
+    setFormWorkerPlatform(type.required_worker_platform ?? '');
+    const proof = type.default_proof_requirements?.[0];
+    setFormProofKind(proof?.kind ?? 'SCREENSHOT');
+    setFormProofLabel(proof?.label ?? '');
+    setFormProofHint(proof?.hint ?? '');
+    setFormProofRequired(proof?.required ?? true);
     setFormError('');
   }
 
@@ -118,20 +128,37 @@ export default function TaskTypes({ onAddAuditLog }: TaskTypesProps) {
     setEditingUuid(null);
   }
 
+  function buildAllowedHosts(): string[] | null {
+    const hosts = formAllowedHosts.split(',').map((h) => h.trim()).filter(Boolean);
+    return hosts.length > 0 ? hosts : null;
+  }
+
+  function buildProofRequirements(): ProofRequirement[] | null {
+    if (!formProofLabel.trim() && !formProofHint.trim()) return null;
+    return [{ kind: formProofKind, required: formProofRequired, label: formProofLabel.trim() || null, hint: formProofHint.trim() || null }];
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setFormError('');
     if (!formName.trim()) return setFormError('Name is required.');
+    if (modalMode === 'create' && !CODE_FORMAT.test(formCode.trim())) {
+      return setFormError('Code must be uppercase letters, digits, and underscores, starting with a letter (e.g. TIKTOK_LIKE).');
+    }
 
     setFormBusy(true);
     try {
       if (modalMode === 'create') {
         const created = await taskTypeApi.create({
-          code: formCode,
+          code: formCode.trim(),
           name: formName.trim(),
           description: formDescription.trim() || undefined,
           icon: formIcon.trim() || undefined,
           platform: formPlatform.trim() || undefined,
+          default_reward_kobo: formDefaultRewardKobo.trim() ? parseInt(formDefaultRewardKobo, 10) : undefined,
+          allowed_host_suffixes: buildAllowedHosts(),
+          required_worker_platform: formWorkerPlatform || null,
+          default_proof_requirements: buildProofRequirements(),
           sort_order: formSortOrder ? parseInt(formSortOrder, 10) : undefined,
         });
         onAddAuditLog({
@@ -149,6 +176,10 @@ export default function TaskTypes({ onAddAuditLog }: TaskTypesProps) {
           description: formDescription.trim() || undefined,
           icon: formIcon.trim() || undefined,
           platform: formPlatform.trim() || undefined,
+          default_reward_kobo: formDefaultRewardKobo.trim() ? parseInt(formDefaultRewardKobo, 10) : null,
+          allowed_host_suffixes: buildAllowedHosts(),
+          required_worker_platform: formWorkerPlatform || null,
+          default_proof_requirements: buildProofRequirements(),
           sort_order: formSortOrder ? parseInt(formSortOrder, 10) : undefined,
         });
         onAddAuditLog({
@@ -235,8 +266,7 @@ export default function TaskTypes({ onAddAuditLog }: TaskTypesProps) {
         <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
           <button
             onClick={openCreate}
-            disabled={availableCodes.length === 0}
-            className="flex-1 sm:flex-none bg-primary hover:bg-primary/90 text-primary-foreground text-xs sm:text-sm font-bold px-4 py-2.5 rounded-xl shadow-xs transition-all flex items-center justify-center gap-2 cursor-pointer border-none disabled:opacity-40"
+            className="flex-1 sm:flex-none bg-primary hover:bg-primary/90 text-primary-foreground text-xs sm:text-sm font-bold px-4 py-2.5 rounded-xl shadow-xs transition-all flex items-center justify-center gap-2 cursor-pointer border-none"
           >
             <Plus className="size-4" />
             Add Task Type
@@ -394,6 +424,13 @@ export default function TaskTypes({ onAddAuditLog }: TaskTypesProps) {
                       <span className="text-muted-foreground">Platform</span>
                       <span className="font-bold text-foreground">{type.platform ?? 'General'}</span>
                     </div>
+
+                    <div className="bg-muted/20 p-2.5 rounded-xl text-xs flex justify-between font-mono">
+                      <span className="text-muted-foreground">Default Reward</span>
+                      <span className="font-bold text-foreground">
+                        {type.default_reward_kobo != null ? `₦${(type.default_reward_kobo / 100).toLocaleString()}` : 'Partner-assigned'}
+                      </span>
+                    </div>
                   </div>
 
                   <div className="pt-3 border-t border-border/30 flex items-center justify-between gap-2">
@@ -439,6 +476,7 @@ export default function TaskTypes({ onAddAuditLog }: TaskTypesProps) {
                   <th className="p-4">Type Name</th>
                   <th className="p-4">Code</th>
                   <th className="p-4">Platform</th>
+                  <th className="p-4 text-right">Default Reward</th>
                   <th className="p-4 text-center">Status</th>
                   <th className="p-4 text-right">Actions</th>
                 </tr>
@@ -446,7 +484,7 @@ export default function TaskTypes({ onAddAuditLog }: TaskTypesProps) {
               <tbody className="divide-y divide-border/20 text-xs sm:text-sm">
                 {filteredTypes.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="p-12 text-center text-muted-foreground">
+                    <td colSpan={6} className="p-12 text-center text-muted-foreground">
                       No task types found matching search query.
                     </td>
                   </tr>
@@ -458,6 +496,9 @@ export default function TaskTypes({ onAddAuditLog }: TaskTypesProps) {
                       </td>
                       <td className="p-4 font-mono font-bold text-primary text-xs">{type.code}</td>
                       <td className="p-4 text-muted-foreground font-mono">{type.platform ?? 'General'}</td>
+                      <td className="p-4 text-right font-mono text-foreground">
+                        {type.default_reward_kobo != null ? `₦${(type.default_reward_kobo / 100).toLocaleString()}` : '—'}
+                      </td>
                       <td className="p-4 text-center">
                         <span
                           className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
@@ -525,17 +566,17 @@ export default function TaskTypes({ onAddAuditLog }: TaskTypesProps) {
                 {modalMode === 'create' ? (
                   <div>
                     <label className="text-xs font-bold text-muted-foreground uppercase block mb-1">Task Type Code</label>
-                    <select
+                    <input
+                      type="text"
+                      placeholder="e.g. TIKTOK_LIKE"
                       value={formCode}
-                      onChange={(e) => setFormCode(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none cursor-pointer font-mono"
-                    >
-                      {availableCodes.map((c) => (
-                        <option key={c.value} value={c.value}>
-                          {c.value} ({c.label})
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(e) => setFormCode(e.target.value.toUpperCase())}
+                      className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none font-mono"
+                    />
+                    <p className="text-[11px] text-muted-foreground mt-1">
+                      Uppercase letters, digits, and underscores, starting with a letter. Any code works — no longer
+                      limited to a fixed list.
+                    </p>
                   </div>
                 ) : (
                   <div>
@@ -593,6 +634,94 @@ export default function TaskTypes({ onAddAuditLog }: TaskTypesProps) {
                       className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"
                     />
                   </div>
+                </div>
+
+                <div>
+                  <label className="text-xs font-bold text-muted-foreground uppercase block mb-1">Default Reward (kobo)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    placeholder="e.g. 5000 (₦50.00)"
+                    value={formDefaultRewardKobo}
+                    onChange={(e) => setFormDefaultRewardKobo(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none font-mono"
+                  />
+                  <p className="text-[11px] text-muted-foreground mt-1">
+                    What TaskFarm pays a worker per unit by default, in kobo. Optional — leave blank to let an external
+                    partner assign its own rate when it ingests this task type.
+                  </p>
+                </div>
+
+                <div>
+                  <label className="text-xs font-bold text-muted-foreground uppercase block mb-1">Allowed URL Domains</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. tiktok.com, vm.tiktok.com"
+                    value={formAllowedHosts}
+                    onChange={(e) => setFormAllowedHosts(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none font-mono"
+                  />
+                  <p className="text-[11px] text-muted-foreground mt-1">
+                    Comma-separated domain suffixes a task's target URL must match (always https-only, internal/local
+                    hosts always blocked). Leave blank to allow any public https URL.
+                  </p>
+                </div>
+
+                <div>
+                  <label className="text-xs font-bold text-muted-foreground uppercase block mb-1">Required Worker Platform</label>
+                  <select
+                    value={formWorkerPlatform}
+                    onChange={(e) => setFormWorkerPlatform(e.target.value as SocialPlatform | '')}
+                    className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none cursor-pointer font-mono"
+                  >
+                    <option value="">None</option>
+                    {WORKER_PLATFORMS.map((p) => (
+                      <option key={p} value={p}>{p}</option>
+                    ))}
+                  </select>
+                  <p className="text-[11px] text-muted-foreground mt-1">
+                    If set, a worker needs a VERIFIED account on this platform to accept the task.
+                  </p>
+                </div>
+
+                <div className="space-y-2 rounded-xl border border-border/40 p-3">
+                  <label className="text-xs font-bold text-muted-foreground uppercase block">Proof Requirement</label>
+                  <div className="grid grid-cols-2 gap-3">
+                    <select
+                      value={formProofKind}
+                      onChange={(e) => setFormProofKind(e.target.value as ProofRequirement['kind'])}
+                      className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none cursor-pointer font-mono"
+                    >
+                      {PROOF_KINDS.map((k) => (
+                        <option key={k} value={k}>{k}</option>
+                      ))}
+                    </select>
+                    <label className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={formProofRequired}
+                        onChange={(e) => setFormProofRequired(e.target.checked)}
+                      />
+                      Required
+                    </label>
+                  </div>
+                  <input
+                    type="text"
+                    placeholder="Label, e.g. Screenshot"
+                    value={formProofLabel}
+                    onChange={(e) => setFormProofLabel(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Hint, e.g. Screenshot showing task completion."
+                    value={formProofHint}
+                    onChange={(e) => setFormProofHint(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"
+                  />
+                  <p className="text-[11px] text-muted-foreground">
+                    What a worker must submit as proof. Leave label and hint blank to skip setting one.
+                  </p>
                 </div>
 
                 {formError && <div className="text-xs font-bold text-rose-500">{formError}</div>}
