@@ -7,12 +7,13 @@ import {
   AlertTriangle,
   CheckCircle2,
   Loader2,
-  Building2
+  Building2,
+  Handshake
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import TrendChart from '../components/TrendChart';
 import { ApiError } from '../lib/apiClient';
-import { reportApi, type FinancialSummaryReport, type WithdrawalPayoutReport } from '../lib/api/report';
+import { reportApi, type FinancialSummaryReport, type WithdrawalPayoutReport, type IntegrationProfitReport } from '../lib/api/report';
 import { dashboardApi } from '../lib/api/dashboard';
 import { ledgerApi, type LedgerReconciliation } from '../lib/api/ledger';
 
@@ -50,6 +51,7 @@ export default function RevenueAnalytics() {
 
   const [financial, setFinancial] = useState<FinancialSummaryReport | null>(null);
   const [payout, setPayout] = useState<WithdrawalPayoutReport | null>(null);
+  const [integrationProfit, setIntegrationProfit] = useState<IntegrationProfitReport | null>(null);
   const [reconciliation, setReconciliation] = useState<LedgerReconciliation | null>(null);
   const [sparklineData, setSparklineData] = useState<number[]>([]);
   const [sparklineLabels, setSparklineLabels] = useState<string[]>([]);
@@ -84,6 +86,28 @@ export default function RevenueAnalytics() {
     return () => { cancelled = true; };
   }, [dateFrom, dateTo]);
 
+  // Integration Profit is a lifetime cumulative report (backend ignores date
+  // params for it), so it's fetched once and isn't tied to the date-range state.
+  const [integrationProfitLoading, setIntegrationProfitLoading] = useState(true);
+  const [integrationProfitError, setIntegrationProfitError] = useState('');
+  useEffect(() => {
+    let cancelled = false;
+    async function loadIntegrationProfit() {
+      setIntegrationProfitLoading(true);
+      setIntegrationProfitError('');
+      try {
+        const result = await reportApi.view('integration_profit');
+        if (!cancelled) setIntegrationProfit(result);
+      } catch (err) {
+        if (!cancelled) setIntegrationProfitError(errorMessage(err));
+      } finally {
+        if (!cancelled) setIntegrationProfitLoading(false);
+      }
+    }
+    void loadIntegrationProfit();
+    return () => { cancelled = true; };
+  }, []);
+
   const avgSlaHours = payout ? (payout.avg_approval_sla_seconds / 3600) : 0;
   const postingsTotal = financial ? financial.postings_by_type.reduce((sum, p) => sum + Math.abs(p.total_kobo), 0) || 1 : 1;
 
@@ -92,7 +116,7 @@ export default function RevenueAnalytics() {
       <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-heading font-semibold tracking-tight">Revenue & Cost Analytics</h1>
-          <p className="text-sm text-muted-foreground">The platform's real cost side — ledger postings, withdrawal payouts and fees — sourced from the live financial/withdrawal-payout reports. There is no advertiser-revenue domain in this backend, so this reads platform fees earned as the revenue proxy, not advertiser billing.</p>
+          <p className="text-sm text-muted-foreground">The platform's real cost side — ledger postings, withdrawal payouts and fees — sourced from the live financial/withdrawal-payout reports, plus the margin TaskFarm keeps from integration-sourced task types (below). There is still no advertiser-revenue domain in this backend, so this reads platform fees earned and integration profit as the revenue proxy, not advertiser billing.</p>
         </div>
         <div className="bg-card rounded-xl p-3 flex items-center gap-2 shadow-xs text-sm">
           <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="border-none bg-muted/40 rounded-lg px-2 py-1.5 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-primary/45" />
@@ -218,6 +242,79 @@ export default function RevenueAnalytics() {
           </motion.div>
         </>
       ) : null}
+
+      {/* Integration Profit — lifetime cumulative report, independent of the date-range/financial-summary state above */}
+      <motion.div variants={itemVariants} initial="hidden" animate="visible" className="bg-card rounded-2xl shadow-sm overflow-hidden">
+        <div className="p-6 pb-0 flex items-center justify-between">
+          <div>
+            <h3 className="font-heading font-semibold text-base">Integration Profit</h3>
+            <p className="text-sm text-muted-foreground mt-0.5">
+              Per task-type breakdown of what TaskFarm keeps versus pays out on tasks sourced from integration
+              partners like CampaignHQ — a lifetime cumulative total since launch, not limited to the date range above.
+            </p>
+          </div>
+          <Handshake className="size-4.5 text-muted-foreground" />
+        </div>
+        <div className="mt-4">
+          {integrationProfitLoading ? (
+            <div className="text-center py-10"><Loader2 className="size-5 animate-spin text-primary inline" /></div>
+          ) : integrationProfitError ? (
+            <div className="p-6 text-sm text-rose-500 font-semibold">{integrationProfitError}</div>
+          ) : integrationProfit ? (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse min-w-[720px]">
+                <thead>
+                  <tr className="bg-muted/40 border-none text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                    <th className="p-4">Task Type</th>
+                    <th className="p-4">Rate Source</th>
+                    <th className="p-4">Keep Type</th>
+                    <th className="p-4 text-right">Keep Value</th>
+                    <th className="p-4 text-right">Received</th>
+                    <th className="p-4 text-right">Paid to Workers</th>
+                    <th className="p-4 text-right pr-6">Kept as Profit</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {integrationProfit.by_task_type.length === 0 ? (
+                    <tr><td colSpan={7} className="p-8 text-center text-sm text-muted-foreground">No integration-sourced task types have earned profit yet.</td></tr>
+                  ) : (
+                    integrationProfit.by_task_type.map((row) => (
+                      <tr key={row.type} className="hover:bg-muted/20 transition-all">
+                        <td className="p-4">
+                          <span className="font-semibold text-sm text-foreground block">{row.name}</span>
+                          <span className="text-xs font-mono text-muted-foreground">{row.type}</span>
+                        </td>
+                        <td className="p-4 text-xs">
+                          <span className={`font-bold px-2.5 py-0.5 rounded-full ${row.rate_source === 'sync' ? 'bg-primary/10 text-primary' : 'bg-muted text-muted-foreground'}`}>
+                            {row.rate_source === 'sync' ? 'Sync' : 'Fixed'}
+                          </span>
+                        </td>
+                        <td className="p-4 text-xs text-muted-foreground capitalize">{row.platform_keep_type}</td>
+                        <td className="p-4 text-right font-mono text-foreground">
+                          {row.platform_keep_type === 'percentage' ? `${row.platform_keep_value}%` : formatKobo(row.platform_keep_value)}
+                        </td>
+                        <td className="p-4 text-right font-mono text-foreground">{formatKobo(row.received_kobo)}</td>
+                        <td className="p-4 text-right font-mono text-muted-foreground">{formatKobo(row.worker_paid_kobo)}</td>
+                        <td className="p-4 text-right pr-6 font-bold font-mono text-emerald-600 dark:text-emerald-400">{formatKobo(row.platform_kept_kobo)}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+                {integrationProfit.by_task_type.length > 0 && (
+                  <tfoot>
+                    <tr className="border-t border-border bg-muted/20 font-bold">
+                      <td className="p-4 text-sm text-foreground" colSpan={4}>Total</td>
+                      <td className="p-4 text-right font-mono text-foreground">{formatKobo(integrationProfit.total_received_kobo)}</td>
+                      <td className="p-4 text-right font-mono text-muted-foreground">{formatKobo(integrationProfit.total_worker_paid_kobo)}</td>
+                      <td className="p-4 text-right pr-6 font-mono text-emerald-600 dark:text-emerald-400">{formatKobo(integrationProfit.total_platform_kept_kobo)}</td>
+                    </tr>
+                  </tfoot>
+                )}
+              </table>
+            </div>
+          ) : null}
+        </div>
+      </motion.div>
     </motion.div>
   );
 }

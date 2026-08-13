@@ -2,6 +2,9 @@ import { apiRequest } from "@/lib/apiClient"
 
 export type SocialPlatform = "INSTAGRAM" | "TIKTOK" | "TELEGRAM" | "YOUTUBE" | "X" | "FACEBOOK"
 
+export type RateSource = "fixed" | "sync"
+export type PlatformKeepType = "percentage" | "flat"
+
 export interface ProofRequirement {
   kind: "SCREENSHOT" | "TEXT" | "URL"
   required: boolean
@@ -24,6 +27,9 @@ export interface TaskType {
   sort_order: number
   is_active: boolean
   task_count: number
+  rate_source: RateSource
+  platform_keep_type: PlatformKeepType
+  platform_keep_value: number
 }
 
 function list(): Promise<TaskType[]> {
@@ -41,6 +47,9 @@ export interface CreateTaskTypePayload {
   required_worker_platform?: SocialPlatform | null
   default_proof_requirements?: ProofRequirement[] | null
   sort_order?: number
+  rate_source?: RateSource
+  platform_keep_type?: PlatformKeepType
+  platform_keep_value?: number
 }
 
 function create(payload: CreateTaskTypePayload): Promise<TaskType> {
@@ -59,6 +68,9 @@ export interface UpdateTaskTypePayload {
   default_proof_requirements?: ProofRequirement[] | null
   sort_order?: number
   is_active?: boolean
+  rate_source?: RateSource
+  platform_keep_type?: PlatformKeepType
+  platform_keep_value?: number
 }
 
 function update(uuid: string, payload: UpdateTaskTypePayload): Promise<TaskType> {

@@ -13,7 +13,20 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ApiError } from '../lib/apiClient';
-import { activityLogApi, type ActivityLogListItem, type PageInfo } from '../lib/api/activityLog';
+import { workerActivityApi, type WorkerActivityEvent, type WorkerActivityType, type PageInfo } from '../lib/api/workerActivity';
+
+const ACTIVITY_TYPES: { value: WorkerActivityType; label: string }[] = [
+  { value: 'level_up', label: 'Level Up' },
+  { value: 'xp_granted', label: 'XP Granted' },
+  { value: 'badge_unlocked', label: 'Badge Unlocked' },
+  { value: 'milestone_reached', label: 'Milestone Reached' },
+  { value: 'withdrawal_requested', label: 'Withdrawal Requested' },
+  { value: 'joined_platform', label: 'Joined Platform' },
+];
+
+function typeLabel(type: string): string {
+  return ACTIVITY_TYPES.find((t) => t.value === type)?.label ?? type;
+}
 
 function errorMessage(err: unknown): string {
   if (err instanceof ApiError) return err.message;
@@ -25,12 +38,11 @@ function formatDateTime(iso: string | null): string {
 }
 
 export default function ActivityLogs() {
-  const [eventInput, setEventInput] = useState('');
-  const [eventFilter, setEventFilter] = useState('');
+  const [typeFilter, setTypeFilter] = useState('');
   const [page, setPage] = useState(1);
   const perPage = 20;
 
-  const [logs, setLogs] = useState<ActivityLogListItem[]>([]);
+  const [logs, setLogs] = useState<WorkerActivityEvent[]>([]);
   const [pageInfo, setPageInfo] = useState<PageInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -38,24 +50,15 @@ export default function ActivityLogs() {
   const [searchTerm, setSearchTerm] = useState('');
 
   useEffect(() => {
-    const t = setTimeout(() => {
-      setEventFilter(eventInput.trim());
-      setPage(1);
-    }, 350);
-    return () => clearTimeout(t);
-  }, [eventInput]);
-
-  useEffect(() => {
     let cancelled = false;
     async function load() {
       setLoading(true);
       setError('');
       try {
-        const res = await activityLogApi.list({
-          event: eventFilter || undefined,
+        const res = await workerActivityApi.list({
+          type: typeFilter || undefined,
           page,
           per_page: perPage,
-          sort: '-created_at',
         });
         if (!cancelled) {
           setLogs(res.data);
@@ -71,25 +74,25 @@ export default function ActivityLogs() {
     return () => {
       cancelled = true;
     };
-  }, [eventFilter, page]);
+  }, [typeFilter, page]);
 
   const filteredLogs = useMemo(() => {
     const term = searchTerm.toLowerCase();
     return logs.filter((log) => {
       return (
-        log.event.toLowerCase().includes(term) ||
-        log.causer_type?.toLowerCase().includes(term) ||
-        String(log.causer_id).toLowerCase().includes(term) ||
-        String(log.id).toLowerCase().includes(term)
+        log.type.toLowerCase().includes(term) ||
+        log.worker?.full_name.toLowerCase().includes(term) ||
+        log.worker?.uuid.toLowerCase().includes(term) ||
+        log.uuid.toLowerCase().includes(term)
       );
     });
   }, [logs, searchTerm]);
 
   const metrics = useMemo(() => {
     const total = pageInfo?.total ?? logs.length;
-    const authEvents = logs.filter((l) => l.event.toLowerCase().includes('login') || l.event.toLowerCase().includes('auth')).length;
-    const taskEvents = logs.filter((l) => l.event.toLowerCase().includes('task') || l.event.toLowerCase().includes('subm')).length;
-    return { total, authEvents, taskEvents };
+    const gamificationEvents = logs.filter((l) => l.type === 'level_up' || l.type === 'badge_unlocked' || l.type === 'milestone_reached' || l.type === 'xp_granted').length;
+    const withdrawalEvents = logs.filter((l) => l.type === 'withdrawal_requested').length;
+    return { total, gamificationEvents, withdrawalEvents };
   }, [logs, pageInfo]);
 
   return (
@@ -99,14 +102,14 @@ export default function ActivityLogs() {
         <div>
           <div className="flex items-center gap-2">
             <h1 className="text-2xl sm:text-3xl font-heading font-bold tracking-tight text-foreground">
-              User Activity Logs
+              Worker Activity Logs
             </h1>
             <span className="bg-primary/10 text-primary text-xs font-bold px-2.5 py-1 rounded-full border border-primary/20 flex items-center gap-1">
               <Activity className="size-3 text-primary" /> {metrics.total} Total Events
             </span>
           </div>
           <p className="text-sm text-muted-foreground mt-0.5">
-            Audit user actions, authentication sessions, task submissions, and system event triggers.
+            Gamification and account events: level ups, badges, milestones, withdrawal requests, and new worker registrations.
           </p>
         </div>
 
@@ -140,9 +143,9 @@ export default function ActivityLogs() {
             <UserCheck className="size-5" />
           </div>
           <div className="min-w-0">
-            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">Auth Sessions</span>
+            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">Gamification Events</span>
             <span className="text-xl sm:text-2xl font-bold font-mono text-blue-600 dark:text-blue-400 leading-tight">
-              {metrics.authEvents}
+              {metrics.gamificationEvents}
             </span>
           </div>
         </div>
@@ -152,9 +155,9 @@ export default function ActivityLogs() {
             <Zap className="size-5" />
           </div>
           <div className="min-w-0">
-            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">Task Events</span>
+            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">Withdrawals Requested</span>
             <span className="text-xl sm:text-2xl font-bold font-mono text-emerald-600 dark:text-emerald-400 leading-tight">
-              {metrics.taskEvents}
+              {metrics.withdrawalEvents}
             </span>
           </div>
         </div>
@@ -177,7 +180,7 @@ export default function ActivityLogs() {
             <Search className="absolute left-3.5 top-3 size-4 text-muted-foreground" />
             <input
               type="text"
-              placeholder="Search event logs by event name or user ID..."
+              placeholder="Search by event type or worker name/ID..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="w-full pl-10 pr-9 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"
@@ -192,23 +195,21 @@ export default function ActivityLogs() {
             )}
           </div>
 
-          <div className="relative w-full sm:w-72">
-            <input
-              type="text"
-              placeholder="Filter by event name (e.g. user.login)..."
-              value={eventInput}
-              onChange={(e) => setEventInput(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl text-xs sm:text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none font-mono"
-            />
-            {eventInput && (
-              <button
-                onClick={() => setEventInput('')}
-                className="absolute right-3 top-2.5 text-muted-foreground hover:text-foreground p-0.5 rounded-md"
-              >
-                <X className="size-4" />
-              </button>
-            )}
-          </div>
+          <select
+            value={typeFilter}
+            onChange={(e) => {
+              setTypeFilter(e.target.value);
+              setPage(1);
+            }}
+            className="w-full sm:w-64 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none font-mono"
+          >
+            <option value="">All Event Types</option>
+            {ACTIVITY_TYPES.map((t) => (
+              <option key={t.value} value={t.value}>
+                {t.label}
+              </option>
+            ))}
+          </select>
         </div>
       </div>
 
@@ -238,25 +239,25 @@ export default function ActivityLogs() {
                   initial={{ opacity: 0, scale: 0.96, y: 10 }}
                   animate={{ opacity: 1, scale: 1, y: 0 }}
                   exit={{ opacity: 0, scale: 0.96, y: -10 }}
-                  key={item.id}
+                  key={item.uuid}
                   className="bg-card rounded-2xl shadow-sm hover:shadow-md transition-all border border-border/40 p-5 space-y-4 flex flex-col justify-between"
                 >
                   <div className="space-y-3">
                     <div className="flex items-start justify-between gap-3">
                       <div>
-                        <span className="text-[10px] font-bold text-primary uppercase font-mono">#{item.id}</span>
-                        <h3 className="font-heading font-bold text-base text-foreground mt-0.5">{item.event}</h3>
+                        <span className="text-[10px] font-bold text-primary uppercase font-mono">{item.uuid.slice(0, 8)}</span>
+                        <h3 className="font-heading font-bold text-base text-foreground mt-0.5">{typeLabel(item.type)}</h3>
                       </div>
                     </div>
 
                     <div className="bg-muted/20 p-3 rounded-xl space-y-1 text-xs font-mono">
                       <div className="flex justify-between">
-                        <span className="text-muted-foreground">Causer Type</span>
-                        <span className="font-bold text-foreground">{item.causer_type ?? '—'}</span>
+                        <span className="text-muted-foreground">Worker</span>
+                        <span className="font-bold text-foreground">{item.worker?.full_name ?? '—'}</span>
                       </div>
                       <div className="flex justify-between">
-                        <span className="text-muted-foreground">Causer ID</span>
-                        <span className="font-bold text-foreground">{item.causer_id ?? '—'}</span>
+                        <span className="text-muted-foreground">Worker ID</span>
+                        <span className="font-bold text-foreground">{item.worker?.uuid.slice(0, 8) ?? '—'}</span>
                       </div>
                       <div className="flex justify-between">
                         <span className="text-muted-foreground">Created</span>
@@ -275,10 +276,10 @@ export default function ActivityLogs() {
             <table className="w-full text-left border-collapse min-w-[700px]">
               <thead>
                 <tr className="bg-muted/40 border-b border-border/40 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
-                  <th className="p-4">Log ID</th>
-                  <th className="p-4">Event Name</th>
-                  <th className="p-4">Causer Type</th>
-                  <th className="p-4">Causer ID</th>
+                  <th className="p-4">Event ID</th>
+                  <th className="p-4">Event Type</th>
+                  <th className="p-4">Worker</th>
+                  <th className="p-4">Worker ID</th>
                   <th className="p-4 text-center">Timestamp</th>
                 </tr>
               </thead>
@@ -291,11 +292,11 @@ export default function ActivityLogs() {
                   </tr>
                 ) : (
                   filteredLogs.map((item) => (
-                    <tr key={item.id} className="hover:bg-muted/30 transition-all">
-                      <td className="p-4 font-bold text-muted-foreground">#{item.id}</td>
-                      <td className="p-4 font-bold text-primary">{item.event}</td>
-                      <td className="p-4 text-foreground">{item.causer_type ?? '—'}</td>
-                      <td className="p-4 text-foreground">{item.causer_id ?? '—'}</td>
+                    <tr key={item.uuid} className="hover:bg-muted/30 transition-all">
+                      <td className="p-4 font-bold text-muted-foreground">{item.uuid.slice(0, 8)}</td>
+                      <td className="p-4 font-bold text-primary">{typeLabel(item.type)}</td>
+                      <td className="p-4 text-foreground">{item.worker?.full_name ?? '—'}</td>
+                      <td className="p-4 text-foreground">{item.worker?.uuid.slice(0, 8) ?? '—'}</td>
                       <td className="p-4 text-center text-muted-foreground">{formatDateTime(item.created_at)}</td>
                     </tr>
                   ))

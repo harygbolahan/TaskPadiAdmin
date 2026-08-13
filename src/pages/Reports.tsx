@@ -43,6 +43,7 @@ const REPORT_TYPES: { value: ReportType; label: string }[] = [
   { value: 'referral_program', label: 'Referral Program' },
   { value: 'risk_abuse', label: 'Risk & Abuse' },
   { value: 'integration_supply', label: 'Integration Supply' },
+  { value: 'integration_profit', label: 'Integration Profit' },
 ];
 
 function statusBadge(status: ReportStatus) {
@@ -345,6 +346,13 @@ export default function Reports() {
             />
           </div>
         </div>
+
+        {reportType === 'integration_profit' && (
+          <p className="text-[11px] text-muted-foreground -mt-1">
+            Integration Profit is a lifetime cumulative total since launch — the date range above is ignored for
+            this report.
+          </p>
+        )}
 
         {genError && <div className="text-xs font-bold text-rose-500">{genError}</div>}
 

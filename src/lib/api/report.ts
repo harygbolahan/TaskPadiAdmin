@@ -9,6 +9,7 @@ export type ReportType =
   | "referral_program"
   | "risk_abuse"
   | "integration_supply"
+  | "integration_profit"
 
 export type ReportStatus = "QUEUED" | "GENERATING" | "READY" | "FAILED" | "TOO_LARGE"
 
@@ -77,6 +78,24 @@ export interface IntegrationSupplyReport {
   webhooks_by_source: { source: string; status: string; count: number }[]
 }
 
+export interface IntegrationProfitTaskTypeRow {
+  type: string
+  name: string
+  rate_source: "fixed" | "sync"
+  platform_keep_type: "percentage" | "flat"
+  platform_keep_value: number
+  received_kobo: number
+  worker_paid_kobo: number
+  platform_kept_kobo: number
+}
+
+export interface IntegrationProfitReport {
+  by_task_type: IntegrationProfitTaskTypeRow[]
+  total_received_kobo: number
+  total_worker_paid_kobo: number
+  total_platform_kept_kobo: number
+}
+
 interface ReportViewMap {
   worker_growth: WorkerGrowthReport
   task_performance: TaskPerformanceRow[]
@@ -86,6 +105,7 @@ interface ReportViewMap {
   referral_program: ReferralProgramReport
   risk_abuse: RiskAbuseReport
   integration_supply: IntegrationSupplyReport
+  integration_profit: IntegrationProfitReport
 }
 
 export interface ReportHistoryEntry {

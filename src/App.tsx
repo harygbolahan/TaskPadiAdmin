@@ -306,27 +306,9 @@ export default function App() {
           {/* Quick Actions & Indicators */}
           <div className="flex items-center gap-3 ml-auto">
 
-            {/* Realtime indicators */}
-            <div className="items-center gap-3 hidden lg:flex text-xs font-medium text-muted-foreground bg-muted/50 rounded-xl px-3.5 py-2">
-              <span className="flex items-center gap-1.5">
-                <span className="size-2 rounded-full bg-emerald-500 animate-pulse" />
-                API latency: <strong className="text-foreground font-mono">14ms</strong>
-              </span>
-              <span className="text-border">•</span>
-              <span className="flex items-center gap-1.5">
-                <Server className="size-3.5" />
-                Dispatch: <strong className="text-foreground font-mono">4,120/hr</strong>
-              </span>
-            </div>
+            
 
-            {/* Quick action button */}
-            <button
-              onClick={() => setIsAnnounceModalOpen(true)}
-              className="bg-secondary text-secondary-foreground hover:bg-secondary/70 text-sm px-4 py-2.5 rounded-xl font-semibold flex items-center gap-1.5 transition-all shadow-xs"
-            >
-              <Zap className="size-4" />
-              <span className="hidden sm:inline">Broadcast Alert</span>
-            </button>
+        
 
             {/* Dark mode toggle */}
             <button

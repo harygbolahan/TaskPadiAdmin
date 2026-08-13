@@ -130,7 +130,7 @@ export default function Sidebar({
         { name: 'Tasks', tabName: 'Tasks', icon: CheckSquare },
         { name: 'Task Categories', tabName: 'Task Categories', icon: FolderOpen },
         { name: 'Task Types', tabName: 'Task Types', icon: Sliders },
-        { name: 'Task Assignments', tabName: 'Task Assignments', icon: Clock },
+        // { name: 'Task Assignments', tabName: 'Task Assignments', icon: Clock },
         { 
           name: 'Task Submissions', 
           tabName: 'Task Submissions', 
@@ -152,16 +152,16 @@ export default function Sidebar({
         },
       ]
     },
-    {
-      name: 'Incentives & Gamification',
-      items: [
-        { name: 'Bonuses & Streaks', tabName: 'Bonuses', icon: Flame },
-        { name: 'Achievements (Badges)', tabName: 'Achievements', icon: Award },
-        { name: 'Levels Configuration', tabName: 'Levels', icon: Zap },
-        { name: 'Leaderboards', tabName: 'Leaderboards', icon: Trophy },
-        { name: 'Referral Program', tabName: 'Referral Program', icon: GitMerge },
-      ]
-    },
+    // {
+    //   name: 'Incentives & Gamification',
+    //   items: [
+    //     { name: 'Bonuses & Streaks', tabName: 'Bonuses', icon: Flame },
+    //     { name: 'Achievements (Badges)', tabName: 'Achievements', icon: Award },
+    //     { name: 'Levels Configuration', tabName: 'Levels', icon: Zap },
+    //     { name: 'Leaderboards', tabName: 'Leaderboards', icon: Trophy },
+    //     { name: 'Referral Program', tabName: 'Referral Program', icon: GitMerge },
+    //   ]
+    // },
     {
       name: 'Communications',
       items: [
@@ -178,7 +178,7 @@ export default function Sidebar({
       items: [
         { name: 'Reports Suite', tabName: 'Reports', icon: FileText },
         { name: 'Audit Logs', tabName: 'Audit Logs', icon: Terminal },
-        { name: 'Activity Logs', tabName: 'Activity Logs', icon: Activity },
+        // { name: 'Activity Logs', tabName: 'Activity Logs', icon: Activity },
         { name: 'Roles & Permissions', tabName: 'Roles & Permissions', icon: Lock },
         { name: 'Admins', tabName: 'Admins', icon: UserCheck },
         { name: 'Settings', tabName: 'Settings', icon: Settings },
@@ -234,9 +234,7 @@ export default function Sidebar({
                 <span className="font-heading font-extrabold text-base tracking-tight text-foreground block truncate">
                   Tasker Admin
                 </span>
-                <span className="text-[10px] text-muted-foreground block font-mono">
-                  v1.2.0 (Vercel Node)
-                </span>
+               
               </motion.div>
             )}
           </div>

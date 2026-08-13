@@ -16,7 +16,7 @@ import {
 import { motion, AnimatePresence } from 'framer-motion';
 import type { AuditLog } from '../types/admin';
 import { ApiError } from '../lib/apiClient';
-import { taskTypeApi, type TaskType, type SocialPlatform, type ProofRequirement } from '../lib/api/taskType';
+import { taskTypeApi, type TaskType, type SocialPlatform, type ProofRequirement, type RateSource, type PlatformKeepType } from '../lib/api/taskType';
 
 interface TaskTypesProps {
   onAddAuditLog: (log: AuditLog) => void;
@@ -57,6 +57,9 @@ export default function TaskTypes({ onAddAuditLog }: TaskTypesProps) {
   const [formProofLabel, setFormProofLabel] = useState('');
   const [formProofHint, setFormProofHint] = useState('');
   const [formProofRequired, setFormProofRequired] = useState(true);
+  const [formRateSource, setFormRateSource] = useState<RateSource>('fixed');
+  const [formPlatformKeepType, setFormPlatformKeepType] = useState<PlatformKeepType>('percentage');
+  const [formPlatformKeepValue, setFormPlatformKeepValue] = useState('0');
   const [formError, setFormError] = useState('');
   const [formBusy, setFormBusy] = useState(false);
 
@@ -100,6 +103,9 @@ export default function TaskTypes({ onAddAuditLog }: TaskTypesProps) {
     setFormProofLabel('');
     setFormProofHint('');
     setFormProofRequired(true);
+    setFormRateSource('fixed');
+    setFormPlatformKeepType('percentage');
+    setFormPlatformKeepValue('0');
     setFormError('');
   }
 
@@ -120,6 +126,9 @@ export default function TaskTypes({ onAddAuditLog }: TaskTypesProps) {
     setFormProofLabel(proof?.label ?? '');
     setFormProofHint(proof?.hint ?? '');
     setFormProofRequired(proof?.required ?? true);
+    setFormRateSource(type.rate_source ?? 'fixed');
+    setFormPlatformKeepType(type.platform_keep_type ?? 'percentage');
+    setFormPlatformKeepValue(String(type.platform_keep_value ?? 0));
     setFormError('');
   }
 
@@ -160,6 +169,9 @@ export default function TaskTypes({ onAddAuditLog }: TaskTypesProps) {
           required_worker_platform: formWorkerPlatform || null,
           default_proof_requirements: buildProofRequirements(),
           sort_order: formSortOrder ? parseInt(formSortOrder, 10) : undefined,
+          rate_source: formRateSource,
+          platform_keep_type: formPlatformKeepType,
+          platform_keep_value: formPlatformKeepValue.trim() ? parseInt(formPlatformKeepValue, 10) : 0,
         });
         onAddAuditLog({
           id: generateAuditId(),
@@ -181,6 +193,9 @@ export default function TaskTypes({ onAddAuditLog }: TaskTypesProps) {
           required_worker_platform: formWorkerPlatform || null,
           default_proof_requirements: buildProofRequirements(),
           sort_order: formSortOrder ? parseInt(formSortOrder, 10) : undefined,
+          rate_source: formRateSource,
+          platform_keep_type: formPlatformKeepType,
+          platform_keep_value: formPlatformKeepValue.trim() ? parseInt(formPlatformKeepValue, 10) : 0,
         });
         onAddAuditLog({
           id: generateAuditId(),
@@ -721,6 +736,64 @@ export default function TaskTypes({ onAddAuditLog }: TaskTypesProps) {
                   />
                   <p className="text-[11px] text-muted-foreground">
                     What a worker must submit as proof. Leave label and hint blank to skip setting one.
+                  </p>
+                </div>
+
+                <div>
+                  <label className="text-xs font-bold text-muted-foreground uppercase block mb-1">Rate Source</label>
+                  <select
+                    value={formRateSource}
+                    onChange={(e) => setFormRateSource(e.target.value as RateSource)}
+                    className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none cursor-pointer font-mono"
+                  >
+                    <option value="fixed">Fixed</option>
+                    <option value="sync">Sync from source</option>
+                  </select>
+                  <p className="text-[11px] text-muted-foreground mt-1">
+                    Fixed: always use the rate below. Sync: accept the rate an integration partner proposes when they
+                    send work.
+                  </p>
+                </div>
+
+                <div className="space-y-2 rounded-xl border border-border/40 p-3">
+                  <label className="text-xs font-bold text-muted-foreground uppercase block">Platform Keep</label>
+                  <div className="grid grid-cols-2 gap-3">
+                    <select
+                      value={formPlatformKeepType}
+                      onChange={(e) => setFormPlatformKeepType(e.target.value as PlatformKeepType)}
+                      className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none cursor-pointer font-mono"
+                    >
+                      <option value="percentage">Percentage</option>
+                      <option value="flat">Flat amount</option>
+                    </select>
+                    <div>
+                      <input
+                        type="number"
+                        min={0}
+                        max={formPlatformKeepType === 'percentage' ? 100 : undefined}
+                        placeholder="0"
+                        value={formPlatformKeepValue}
+                        onChange={(e) => setFormPlatformKeepValue(e.target.value)}
+                        className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none font-mono"
+                      />
+                      <span className="text-[10px] text-muted-foreground block mt-0.5">
+                        {formPlatformKeepType === 'percentage' ? '% kept' : 'Kobo kept per unit'}
+                      </span>
+                    </div>
+                  </div>
+                  {formPlatformKeepType === 'flat' &&
+                    formDefaultRewardKobo.trim() &&
+                    formPlatformKeepValue.trim() &&
+                    parseInt(formPlatformKeepValue, 10) > parseInt(formDefaultRewardKobo, 10) && (
+                      <p className="text-[11px] font-bold text-amber-600 dark:text-amber-400">
+                        Warning: the flat kobo amount kept ({formPlatformKeepValue}) exceeds the default reward (
+                        {formDefaultRewardKobo}). The backend will reject this.
+                      </p>
+                    )}
+                  <p className="text-[11px] text-muted-foreground">
+                    How much TaskFarm keeps from each unit's reward before paying the worker — the rest goes to the
+                    worker automatically. Only applies to tasks sourced from an integration partner; TaskFarm's own
+                    posted tasks are unaffected.
                   </p>
                 </div>
 
