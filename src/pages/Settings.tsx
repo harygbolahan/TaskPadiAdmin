@@ -9,7 +9,10 @@ import {
   CheckCircle2,
   Globe,
   Lock,
-  Power
+  Power,
+  KeyRound,
+  Layers,
+  Bolt
 } from 'lucide-react';
 import type { AuditLog } from '../types/admin';
 import { settingsApi, type SettingEntry, type KillSwitch } from '@/lib/api/settings';
@@ -38,10 +41,25 @@ export default function Settings({ onAddAuditLog }: SettingsProps) {
   const [kycThreshold, setKycThreshold] = useState('50000');
   const [autoApproveLimit, setAutoApproveLimit] = useState('500');
 
+  // PocketFi credentials — inputs always start blank; typing a value + Save
+  // replaces it. The stored secret is never round-tripped to the browser.
+  const [pocketfiSecretKeyInput, setPocketfiSecretKeyInput] = useState('');
+  const [pocketfiWebhookSecretInput, setPocketfiWebhookSecretInput] = useState('');
+
+  // Withdrawal fee tiers — fixed 3-tier flat schedule (₦ amounts, editable).
+  const [feeTierBelow5k, setFeeTierBelow5k] = useState('50');
+  const [feeTier5kTo10k, setFeeTier5kTo10k] = useState('50');
+  const [feeTierAbove10k, setFeeTierAbove10k] = useState('50');
+
   useEffect(() => {
-    Promise.all([settingsApi.getRewardsConfig(), settingsApi.getReferralCommissionSettings(), settingsApi.getKillSwitches()])
-      .then(([rewards, referral, switches]) => {
-        const rows = [...rewards, ...referral];
+    Promise.all([
+      settingsApi.getRewardsConfig(),
+      settingsApi.getReferralCommissionSettings(),
+      settingsApi.getKillSwitches(),
+      settingsApi.getPayoutSettings(),
+    ])
+      .then(([rewards, referral, switches, payouts]) => {
+        const rows = [...rewards, ...referral, ...payouts];
         const byKey = Object.fromEntries(rows.map((row) => [row.key, row]));
         setSettings(byKey);
         setKillSwitches(switches);
@@ -49,6 +67,13 @@ export default function Settings({ onAddAuditLog }: SettingsProps) {
         if (byKey['withdrawal.max_amount_kobo']) setMaxWithdrawal(String(Number(byKey['withdrawal.max_amount_kobo'].value) / 100));
         if (byKey['withdrawal.kyc_threshold_kobo']) setKycThreshold(String(Number(byKey['withdrawal.kyc_threshold_kobo'].value) / 100));
         if (byKey['task.auto_approve_max_reward_kobo']) setAutoApproveLimit(String(Number(byKey['task.auto_approve_max_reward_kobo'].value) / 100));
+
+        const tiers = byKey['withdrawal.fee_tiers']?.value as { max_amount_kobo: number | null; fee_kobo: number }[] | undefined;
+        if (tiers && tiers.length === 3) {
+          setFeeTierBelow5k(String(tiers[0].fee_kobo / 100));
+          setFeeTier5kTo10k(String(tiers[1].fee_kobo / 100));
+          setFeeTierAbove10k(String(tiers[2].fee_kobo / 100));
+        }
       })
       .catch((err) => setError(err instanceof ApiError ? err.message : 'Failed to load system settings.'))
       .finally(() => setLoading(false));
@@ -76,7 +101,7 @@ export default function Settings({ onAddAuditLog }: SettingsProps) {
     }
   };
 
-  const handleSaveSetting = async (key: string, value: unknown, type: SettingEntry['value_type']) => {
+  const handleSaveSetting = async (key: string, value: unknown, type: SettingEntry['value_type']): Promise<boolean> => {
     setSavingKey(key);
     setError(null);
     try {
@@ -94,11 +119,28 @@ export default function Settings({ onAddAuditLog }: SettingsProps) {
         timestamp: new Date().toISOString(),
         status: 'Success',
       });
+      return true;
     } catch (err) {
       setError(err instanceof ApiError ? err.message : `Failed to update ${key}`);
+      return false;
     } finally {
       setSavingKey(null);
     }
+  };
+
+  const handleSaveSecret = async (key: 'pocketfi.secret_key' | 'pocketfi.webhook_secret', value: string, clearInput: () => void) => {
+    if (value.trim() === '') return;
+    const saved = await handleSaveSetting(key, value.trim(), 'encrypted');
+    if (saved) clearInput();
+  };
+
+  const handleSaveFeeTiers = async () => {
+    const tiers = [
+      { max_amount_kobo: 500_000, fee_kobo: Math.round(parseFloat(feeTierBelow5k || '0') * 100) },
+      { max_amount_kobo: 1_000_000, fee_kobo: Math.round(parseFloat(feeTier5kTo10k || '0') * 100) },
+      { max_amount_kobo: null, fee_kobo: Math.round(parseFloat(feeTierAbove10k || '0') * 100) },
+    ];
+    await handleSaveSetting('withdrawal.fee_tiers', tiers, 'array');
   };
 
   const metrics = useMemo(() => {
@@ -289,6 +331,171 @@ export default function Settings({ onAddAuditLog }: SettingsProps) {
             </div>
           )}
 
+          {activeTab === 'Payouts' && (
+            <div className="bg-card rounded-2xl p-6 sm:p-7 shadow-sm border border-border/40 space-y-6">
+              <div className="flex items-center justify-between border-b border-border/30 pb-4">
+                <h2 className="text-base font-heading font-bold text-foreground flex items-center gap-2">
+                  <KeyRound className="size-5 text-blue-500" /> PocketFi API Credentials
+                </h2>
+                {(savedKey === 'pocketfi.secret_key' || savedKey === 'pocketfi.webhook_secret') && (
+                  <span className="bg-emerald-50 text-emerald-600 text-xs font-bold px-3 py-1 rounded-full flex items-center gap-1 border border-emerald-200">
+                    <CheckCircle2 className="size-3.5" /> Saved
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-muted-foreground uppercase block">Secret Key</label>
+                  <input
+                    type="password"
+                    value={pocketfiSecretKeyInput}
+                    onChange={(e) => setPocketfiSecretKeyInput(e.target.value)}
+                    placeholder={settings['pocketfi.secret_key']?.has_value ? '•••••••••••••••• (configured)' : 'Not set'}
+                    className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground border-none font-mono font-bold placeholder:font-sans placeholder:font-normal placeholder:text-muted-foreground"
+                  />
+                  <p className="text-[11px] text-muted-foreground">
+                    From your PocketFi Developer Portal. Type a new value to replace it — the stored key is never shown here.
+                  </p>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-muted-foreground uppercase block">Webhook Secret</label>
+                  <input
+                    type="password"
+                    value={pocketfiWebhookSecretInput}
+                    onChange={(e) => setPocketfiWebhookSecretInput(e.target.value)}
+                    placeholder={settings['pocketfi.webhook_secret']?.has_value ? '•••••••••••••••• (configured)' : 'Not set'}
+                    className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground border-none font-mono font-bold placeholder:font-sans placeholder:font-normal placeholder:text-muted-foreground"
+                  />
+                  <p className="text-[11px] text-muted-foreground">
+                    PocketFi signs webhooks with your Secret Key — this should normally be the same value as above.
+                  </p>
+                </div>
+              </div>
+
+              <div className="pt-2 flex justify-end gap-3">
+                <button
+                  type="button"
+                  disabled={savingKey === 'pocketfi.webhook_secret' || pocketfiWebhookSecretInput.trim() === ''}
+                  onClick={() => void handleSaveSecret('pocketfi.webhook_secret', pocketfiWebhookSecretInput, () => setPocketfiWebhookSecretInput(''))}
+                  className="bg-muted hover:bg-muted/70 text-foreground text-xs sm:text-sm font-bold px-6 py-2.5 rounded-xl shadow-xs transition-all cursor-pointer border-none flex items-center gap-2 disabled:opacity-40"
+                >
+                  {savingKey === 'pocketfi.webhook_secret' ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}
+                  Save Webhook Secret
+                </button>
+                <button
+                  type="button"
+                  disabled={savingKey === 'pocketfi.secret_key' || pocketfiSecretKeyInput.trim() === ''}
+                  onClick={() => void handleSaveSecret('pocketfi.secret_key', pocketfiSecretKeyInput, () => setPocketfiSecretKeyInput(''))}
+                  className="bg-primary hover:bg-primary/90 text-primary-foreground text-xs sm:text-sm font-bold px-6 py-2.5 rounded-xl shadow-xs transition-all cursor-pointer border-none flex items-center gap-2 disabled:opacity-40"
+                >
+                  {savingKey === 'pocketfi.secret_key' ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}
+                  Save Secret Key
+                </button>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'Payouts' && (
+            <div className="bg-card rounded-2xl p-6 sm:p-7 shadow-sm border border-border/40 space-y-6">
+              <div className="flex items-center justify-between border-b border-border/30 pb-4">
+                <h2 className="text-base font-heading font-bold text-foreground flex items-center gap-2">
+                  <Layers className="size-5 text-emerald-500" /> Withdrawal Fee Tiers
+                </h2>
+                {savedKey === 'withdrawal.fee_tiers' && (
+                  <span className="bg-emerald-50 text-emerald-600 text-xs font-bold px-3 py-1 rounded-full flex items-center gap-1 border border-emerald-200">
+                    <CheckCircle2 className="size-3.5" /> Saved
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-muted-foreground">Flat fee charged per withdrawal, by amount range.</p>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-muted-foreground uppercase block">Below ₦5,000</label>
+                  <input
+                    type="number"
+                    value={feeTierBelow5k}
+                    onChange={(e) => setFeeTierBelow5k(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground border-none font-mono font-bold"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-muted-foreground uppercase block">₦5,000 – ₦10,000</label>
+                  <input
+                    type="number"
+                    value={feeTier5kTo10k}
+                    onChange={(e) => setFeeTier5kTo10k(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground border-none font-mono font-bold"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-muted-foreground uppercase block">Above ₦10,000</label>
+                  <input
+                    type="number"
+                    value={feeTierAbove10k}
+                    onChange={(e) => setFeeTierAbove10k(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground border-none font-mono font-bold"
+                  />
+                </div>
+              </div>
+
+              <div className="pt-2 flex justify-end">
+                <button
+                  type="button"
+                  disabled={savingKey === 'withdrawal.fee_tiers'}
+                  onClick={() => void handleSaveFeeTiers()}
+                  className="bg-primary hover:bg-primary/90 text-primary-foreground text-xs sm:text-sm font-bold px-6 py-2.5 rounded-xl shadow-xs transition-all cursor-pointer border-none flex items-center gap-2 disabled:opacity-40"
+                >
+                  {savingKey === 'withdrawal.fee_tiers' ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}
+                  Save Fee Tiers
+                </button>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'Payouts' && (
+            <div className="bg-card rounded-2xl p-6 sm:p-7 shadow-sm border border-border/40 space-y-4">
+              <div className="flex items-center justify-between border-b border-border/30 pb-4">
+                <h2 className="text-base font-heading font-bold text-foreground flex items-center gap-2">
+                  <Bolt className="size-5 text-amber-500" /> Auto-Disburse
+                </h2>
+              </div>
+
+              <div className="flex items-center justify-between gap-4 bg-muted/20 p-4 rounded-2xl border border-border/30">
+                <div className="min-w-0">
+                  <span className="font-bold text-sm text-foreground block">Automatically approve & pay out every withdrawal request</span>
+                  <p className="text-[11px] text-amber-600 dark:text-amber-400 mt-1">
+                    When off (default), every withdrawal waits for manual admin approval before any money moves. When on, requests
+                    are sent to PocketFi immediately with no human review.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void handleSaveSetting('withdrawal.auto_disburse', !(settings['withdrawal.auto_disburse']?.value ?? false), 'boolean')
+                  }
+                  disabled={savingKey === 'withdrawal.auto_disburse'}
+                  className={`shrink-0 relative w-12 h-7 rounded-full transition-all cursor-pointer border-none disabled:opacity-50 ${
+                    settings['withdrawal.auto_disburse']?.value ? 'bg-emerald-500' : 'bg-muted-foreground/30'
+                  }`}
+                  title={settings['withdrawal.auto_disburse']?.value ? 'On — click to turn off' : 'Off — click to turn on'}
+                >
+                  {savingKey === 'withdrawal.auto_disburse' ? (
+                    <Loader2 className="size-4 animate-spin text-white absolute top-1.5 left-1/2 -translate-x-1/2" />
+                  ) : (
+                    <span
+                      className={`absolute top-1 size-5 rounded-full bg-white shadow transition-all ${
+                        settings['withdrawal.auto_disburse']?.value ? 'left-6' : 'left-1'
+                      }`}
+                    />
+                  )}
+                </button>
+              </div>
+            </div>
+          )}
+
           {activeTab === 'Security' && (
             <div className="bg-card rounded-2xl p-6 sm:p-7 shadow-sm border border-border/40 space-y-6">
               <div className="flex items-center justify-between border-b border-border/30 pb-4">
@@ -440,7 +647,7 @@ export default function Settings({ onAddAuditLog }: SettingsProps) {
                 </div>
                 <div className="bg-muted/20 p-4 rounded-2xl border border-border/30 space-y-1">
                   <span className="text-[10px] font-bold text-muted-foreground uppercase">Active Payout Gateway</span>
-                  <span className="font-mono font-bold text-sm text-emerald-600 dark:text-emerald-400 block">Paystack / OPay API</span>
+                  <span className="font-mono font-bold text-sm text-emerald-600 dark:text-emerald-400 block">PocketFi</span>
                 </div>
               </div>
             </div>

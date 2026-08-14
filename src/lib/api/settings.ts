@@ -9,15 +9,18 @@ export interface KillSwitch {
   updated_at: string | null
 }
 
-export type SettingValue = boolean | number | string | number[]
+export type SettingValue = boolean | number | string | number[] | Record<string, unknown>[]
+export type SettingValueType = "boolean" | "integer" | "string" | "array" | "encrypted"
 
 export interface SettingEntry {
   key: string
-  value: SettingValue
-  value_type: "boolean" | "integer" | "string" | "array"
+  value: SettingValue | null
+  value_type: SettingValueType
   description: string | null
   updated_by: string | null
   updated_at: string | null
+  /** Only present on `value_type: "encrypted"` rows — `value` is always null for those, never round-tripped to the browser. */
+  has_value?: boolean
 }
 
 function getKillSwitches(): Promise<KillSwitch[]> {
@@ -32,18 +35,22 @@ function getRewardsConfig(): Promise<SettingEntry[]> {
   return apiRequest<SettingEntry[]>("/admin/settings/reward-config")
 }
 
+function getPayoutSettings(): Promise<SettingEntry[]> {
+  return apiRequest<SettingEntry[]>("/admin/settings/payouts")
+}
+
 function updateSetting(key: string, value: boolean, expectedUpdatedAt?: string | null): Promise<KillSwitch>
 function updateSetting(
   key: string,
   value: SettingValue,
   expectedUpdatedAt: string | null | undefined,
-  valueType: "boolean" | "integer" | "string" | "array"
+  valueType: SettingValueType
 ): Promise<SettingEntry>
 function updateSetting(
   key: string,
   value: SettingValue,
   expectedUpdatedAt?: string | null,
-  valueType: "boolean" | "integer" | "string" | "array" = "boolean"
+  valueType: SettingValueType = "boolean"
 ): Promise<KillSwitch | SettingEntry> {
   return apiRequest<KillSwitch | SettingEntry>(`/admin/settings/${key}`, {
     method: "PUT",
@@ -59,5 +66,6 @@ export const settingsApi = {
   getKillSwitches,
   getReferralCommissionSettings,
   getRewardsConfig,
+  getPayoutSettings,
   updateSetting,
 }

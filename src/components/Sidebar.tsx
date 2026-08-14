@@ -114,7 +114,7 @@ export default function Sidebar({
         { name: 'Dashboard', tabName: 'Dashboard', icon: Activity },
         { name: 'Workers', tabName: 'Workers', icon: Users },
         { name: 'Worker Verification', tabName: 'Worker Verification', icon: Shield },
-        { name: 'Worker Groups', tabName: 'Worker Groups', icon: Sliders },
+        // { name: 'Worker Groups', tabName: 'Worker Groups', icon: Sliders },
       ]
     },
     {

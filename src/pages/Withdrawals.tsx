@@ -53,6 +53,11 @@ const REJECTION_REASONS: { value: RejectionReasonCode; label: string }[] = [
   { value: 'OTHER', label: 'Other' },
 ];
 
+/** Auto-disbursed (SYSTEM actor, no human approver) vs. still awaiting review — both leave `reviewed_by` null, so status disambiguates them. */
+function isAutoApproved(w: { status: WithdrawalStatus; reviewed_by: number | null }): boolean {
+  return w.status !== 'PENDING_REVIEW' && w.reviewed_by === null;
+}
+
 function statusBadgeClasses(status: WithdrawalStatus): string {
   switch (status) {
     case 'PENDING_REVIEW': return 'bg-amber-50 text-amber-700 dark:bg-amber-950/30 dark:text-amber-400';
@@ -512,6 +517,14 @@ export default function Withdrawals({ onAddAuditLog }: WithdrawalsProps) {
                           <td className="p-4 text-muted-foreground">{formatDateTime(req.created_at)}</td>
                           <td className="p-4">
                             <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${statusBadgeClasses(req.status)}`}>{STATUS_LABEL[req.status]}</span>
+                            {isAutoApproved(req) && (
+                              <span
+                                className="ml-1.5 text-xs font-bold px-2 py-0.5 rounded-full bg-violet-50 text-violet-700 dark:bg-violet-950/30 dark:text-violet-400"
+                                title="Approved automatically by the auto-disburse setting, no human review"
+                              >
+                                Auto
+                              </span>
+                            )}
                           </td>
                           <td className="p-4" onClick={(e) => e.stopPropagation()}>
                             <div className="flex gap-1.5 justify-center">
@@ -764,7 +777,17 @@ export default function Withdrawals({ onAddAuditLog }: WithdrawalsProps) {
                     <div className="grid grid-cols-2 gap-3">
                       <div className="rounded-2xl p-3 bg-muted/20 space-y-1">
                         <span className="text-xs font-semibold text-muted-foreground uppercase">Status</span>
-                        <span className={`inline-flex text-sm font-bold px-2 py-0.5 rounded-full ${statusBadgeClasses(activeDetail.status)}`}>{STATUS_LABEL[activeDetail.status]}</span>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className={`inline-flex text-sm font-bold px-2 py-0.5 rounded-full ${statusBadgeClasses(activeDetail.status)}`}>{STATUS_LABEL[activeDetail.status]}</span>
+                          {isAutoApproved(activeDetail) && (
+                            <span
+                              className="inline-flex text-xs font-bold px-2 py-0.5 rounded-full bg-violet-50 text-violet-700 dark:bg-violet-950/30 dark:text-violet-400"
+                              title="Approved automatically by the auto-disburse setting, no human review"
+                            >
+                              Auto-approved
+                            </span>
+                          )}
+                        </div>
                       </div>
                       <div className="rounded-2xl p-3 bg-muted/20 space-y-1">
                         <span className="text-xs font-semibold text-muted-foreground uppercase">Net Payout</span>
