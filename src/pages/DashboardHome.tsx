@@ -1,46 +1,83 @@
 import { useEffect, useState } from 'react';
 import {
   Users,
-  CheckCircle,
-  AlertCircle,
-  DollarSign,
-  Activity,
-  ArrowUpRight,
-  Server,
-  ArrowRight,
-  Trophy,
-  RefreshCw,
   Wallet,
-  ShieldAlert,
-  ListChecks
+  TrendingUp,
+  RefreshCw,
+  ArrowRight,
+  CheckSquare,
+  ClipboardList,
+  ShieldCheck,
+  Eye,
+  CircleCheck,
+  Clock
 } from 'lucide-react';
 import { motion, type Variants } from 'framer-motion';
-import TrendChart from '../components/TrendChart';
-import { dashboardApi, type DashboardWidgets } from '../lib/api/dashboard';
-import { workerApi, type WorkerListItem } from '../lib/api/worker';
+import { ApiError } from '../lib/apiClient';
+import { workerApi } from '../lib/api/worker';
+import { reportApi, type FinancialSummaryReport } from '../lib/api/report';
 import { taskApi, type TaskListItem } from '../lib/api/task';
-import { withdrawalApi, type WithdrawalListItem } from '../lib/api/withdrawal';
+import { submissionApi, type SubmissionListItem } from '../lib/api/submission';
+import { dashboardApi } from '../lib/api/dashboard';
 
 interface DashboardHomeProps {
   setActiveTab: (tab: string) => void;
 }
 
-interface ActivityItem {
-  key: string;
-  kind: 'worker' | 'task' | 'withdrawal';
-  title: string;
-  subtitle: string;
-  timestamp: string;
+function errorMessage(err: unknown): string {
+  if (err instanceof ApiError) return err.message;
+  return 'Could not load platform totals. Retrying shortly.';
+}
+
+function formatKobo(kobo: number): string {
+  return new Intl.NumberFormat('en-NG', {
+    style: 'currency',
+    currency: 'NGN',
+    minimumFractionDigits: 0,
+  }).format(kobo / 100);
 }
 
 const REFRESH_INTERVAL_MS = 60_000;
 
+const containerVariants: Variants = {
+  hidden: { opacity: 0, y: 15 },
+  visible: { opacity: 1, y: 0, transition: { duration: 0.4, ease: 'easeOut', when: 'beforeChildren', staggerChildren: 0.06 } },
+};
+const itemVariants: Variants = {
+  hidden: { opacity: 0, y: 12 },
+  visible: { opacity: 1, y: 0, transition: { duration: 0.35, ease: 'easeOut' } },
+};
+
+const submissionStatusBadge: Record<string, string> = {
+  PENDING_REVIEW: 'bg-amber-500/10 text-amber-600',
+  APPROVED: 'bg-emerald-500/10 text-emerald-600',
+  REJECTED: 'bg-rose-500/10 text-rose-600',
+  AUTO_REJECTED: 'bg-rose-500/10 text-rose-600',
+  CANCELLED: 'bg-muted text-muted-foreground',
+};
+
+const taskStatusBadge: Record<string, string> = {
+  LIVE: 'bg-emerald-500/10 text-emerald-600',
+  SCHEDULED: 'bg-blue-500/10 text-blue-600',
+  DRAFT: 'bg-muted text-muted-foreground',
+  PAUSED: 'bg-amber-500/10 text-amber-600',
+  SLOTS_EXHAUSTED: 'bg-purple-500/10 text-purple-600',
+  EXPIRED: 'bg-rose-500/10 text-rose-600',
+  COMPLETED: 'bg-emerald-500/10 text-emerald-600',
+  CANCELLED: 'bg-rose-500/10 text-rose-600',
+};
+
 export default function DashboardHome({ setActiveTab }: DashboardHomeProps) {
-  const [widgets, setWidgets] = useState<DashboardWidgets | null>(null);
-  const [widgetsError, setWidgetsError] = useState<string | null>(null);
-  const [topWorkers, setTopWorkers] = useState<WorkerListItem[]>([]);
-  const [activity, setActivity] = useState<ActivityItem[]>([]);
+  const [totalUsers, setTotalUsers] = useState(0);
+  const [totalTasks, setTotalTasks] = useState(0);
+  const [totalSubmissions, setTotalSubmissions] = useState(0);
+  const [pendingReviews, setPendingReviews] = useState(0);
+  const [financial, setFinancial] = useState<FinancialSummaryReport | null>(null);
+  const [recentTasks, setRecentTasks] = useState<TaskListItem[]>([]);
+  const [recentSubmissions, setRecentSubmissions] = useState<SubmissionListItem[]>([]);
+  const [recentApprovals, setRecentApprovals] = useState<SubmissionListItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [now, setNow] = useState(() => Date.now());
@@ -56,58 +93,27 @@ export default function DashboardHome({ setActiveTab }: DashboardHomeProps) {
     async function load() {
       setLoading(true);
       try {
-        const [widgetData, topWorkersResult, recentWorkers, recentTasks, recentWithdrawals] = await Promise.all([
-          dashboardApi.all(),
-          workerApi.list({ sort: '-tasks_completed_count', per_page: 5 }),
-          workerApi.list({ per_page: 5 }),
-          taskApi.list({ per_page: 5 }),
-          withdrawalApi.list({ status: 'ALL', sort: '-created_at', per_page: 5 }),
+        const [usersResult, financialResult, tasksResult, submissionsResult, approvalsResult, reviewQueue] = await Promise.all([
+          workerApi.list({ per_page: 1 }),
+          reportApi.view('financial_summary'),
+          taskApi.list({ sort: '-created_at', per_page: 5 }),
+          submissionApi.list({ status: 'ALL', sort: '-submitted_at', per_page: 5 }),
+          submissionApi.list({ status: 'APPROVED', sort: '-reviewed_at', per_page: 5 }),
+          dashboardApi.widget('review_queue'),
         ]);
-
         if (cancelled) return;
-
-        setWidgets(widgetData);
-        setWidgetsError(null);
-        setTopWorkers(topWorkersResult.data);
-
-        const workerEvents: ActivityItem[] = recentWorkers.data
-          .filter((w: WorkerListItem) => w.created_at)
-          .map((w: WorkerListItem) => ({
-            key: `worker-${w.uuid}`,
-            kind: 'worker',
-            title: `${w.full_name} registered as a worker`,
-            subtitle: `Level ${w.level} · ${w.tasks_completed_count} completed tasks so far`,
-            timestamp: w.created_at as string,
-          }));
-
-        const taskEvents: ActivityItem[] = recentTasks.data
-          .filter((t: TaskListItem) => t.created_at)
-          .map((t: TaskListItem) => ({
-            key: `task-${t.uuid}`,
-            kind: 'task',
-            title: `New task posted: ${t.title}`,
-            subtitle: `${t.status} · ${t.slots_taken}/${t.total_slots} slots filled`,
-            timestamp: t.created_at as string,
-          }));
-
-        const withdrawalEvents: ActivityItem[] = recentWithdrawals.data
-          .filter((w: WithdrawalListItem) => w.created_at)
-          .map((w: WithdrawalListItem) => ({
-            key: `withdrawal-${w.uuid}`,
-            kind: 'withdrawal',
-            title: `Payout requested: ${w.amount.formatted}`,
-            subtitle: `${w.worker?.full_name ?? 'Unknown worker'} · ${w.status}`,
-            timestamp: w.created_at as string,
-          }));
-
-        const merged = [...workerEvents, ...taskEvents, ...withdrawalEvents]
-          .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
-          .slice(0, 8);
-
-        setActivity(merged);
+        setTotalUsers(usersResult.pageInfo?.total ?? 0);
+        setFinancial(financialResult);
+        setRecentTasks(tasksResult.data);
+        setTotalTasks(tasksResult.pageInfo?.total ?? 0);
+        setRecentSubmissions(submissionsResult.data);
+        setTotalSubmissions(submissionsResult.pageInfo?.total ?? 0);
+        setRecentApprovals(approvalsResult.data);
+        setPendingReviews(reviewQueue.pending_count);
+        setError('');
         setLastUpdated(new Date());
-      } catch {
-        if (!cancelled) setWidgetsError('Could not fetch dashboard metrics. Retrying shortly.');
+      } catch (err) {
+        if (!cancelled) setError(errorMessage(err));
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -118,7 +124,8 @@ export default function DashboardHome({ setActiveTab }: DashboardHomeProps) {
     return () => { cancelled = true; clearInterval(interval); };
   }, [refreshKey]);
 
-  const timeAgo = (timestamp: string) => {
+  const timeAgo = (timestamp: string | null) => {
+    if (!timestamp) return '—';
     const diffMs = now - new Date(timestamp).getTime();
     const mins = Math.floor(diffMs / 60000);
     if (mins < 1) return 'just now';
@@ -128,139 +135,77 @@ export default function DashboardHome({ setActiveTab }: DashboardHomeProps) {
     return `${Math.floor(hours / 24)}d ago`;
   };
 
-  const ageFromSeconds = (seconds: number | null) => {
-    if (seconds === null) return '—';
-    const mins = Math.floor(seconds / 60);
-    if (mins < 60) return `${mins}m`;
-    return `${Math.floor(mins / 60)}h`;
-  };
+  const totalWalletKobo = financial ? financial.pending_total_kobo + financial.available_total_kobo : 0;
+  const totalProfitKobo = financial?.fees_earned_kobo ?? 0;
 
-  const containerVariants: Variants = {
-    hidden: { opacity: 0, y: 15 },
-    visible: {
-      opacity: 1,
-      y: 0,
-      transition: { duration: 0.4, ease: "easeOut", when: "beforeChildren", staggerChildren: 0.06 }
-    }
-  };
-
-  const itemVariants: Variants = {
-    hidden: { opacity: 0, y: 12 },
-    visible: { opacity: 1, y: 0, transition: { duration: 0.35, ease: "easeOut" } }
-  };
-
-  const sparkline = widgets?.earnings_flow.sparkline_7d ?? [];
-  const sparklineData = sparkline.map(d => d.approved_kobo / 100);
-  const sparklineLabels = sparkline.map(d => new Date(d.date).toLocaleDateString('en-NG', { month: 'short', day: 'numeric' }));
-
-  const queueDepthEntries = Object.entries(widgets?.system_health.queue_depths ?? {});
-
-  const queueFriendlyNames: Record<string, string> = {
-    withdrawals: 'Payout Transfers',
-    payouts: 'Bank Payouts',
-    notifications: 'Push & SMS Alerts',
-    submissions: 'Task Verifications',
-    default: 'General Tasks',
-    webhooks: 'External Webhooks',
-  };
-
-  const widgetCards: {
-    key: string;
-    label: string;
-    icon: typeof Users;
-    accent: string;
-    value: string;
-    detail: string;
-    onClick?: () => void;
-  }[] = widgets ? [
+  const tiles = [
     {
-      key: 'review_queue',
-      label: 'Task Approvals',
-      icon: ListChecks,
-      accent: 'purple',
-      value: `${widgets.review_queue.pending_count} pending`,
-      detail: `Oldest: ${ageFromSeconds(widgets.review_queue.oldest_age_seconds)} ago · ${widgets.review_queue.sla_breaches} overdue reviews`,
-      onClick: () => setActiveTab('Task Submissions'),
-    },
-    {
-      key: 'withdrawal_queue',
-      label: 'Payout Requests',
-      icon: Wallet,
-      accent: 'amber',
-      value: `${widgets.withdrawal_queue.pending_count} awaiting payout`,
-      detail: `Total held: ${widgets.withdrawal_queue.total_held.formatted}`,
-      onClick: () => setActiveTab('Withdrawals'),
-    },
-    {
-      key: 'workers_today',
-      label: "Today's Worker Signups",
+      key: 'total_users',
+      label: 'Total Users',
       icon: Users,
       accent: 'emerald',
-      value: `${widgets.workers_today.signups} new workers`,
-      detail: `${widgets.workers_today.dau} active today · ${widgets.workers_today.verified_bank_conversions} bank-verified`,
+      value: totalUsers.toLocaleString(),
+      detail: 'Registered workers on the platform',
       onClick: () => setActiveTab('Workers'),
     },
     {
-      key: 'tasks_live',
-      label: 'Live Running Tasks',
-      icon: Activity,
+      key: 'total_wallet',
+      label: 'Total Money in Platform',
+      icon: Wallet,
       accent: 'blue',
-      value: `${widgets.tasks_live.live_count} active`,
-      detail: `${widgets.tasks_live.open_slots} open slots remaining · ${widgets.tasks_live.fill_rate}% filled`,
+      value: financial ? formatKobo(totalWalletKobo) : '—',
+      detail: 'Combined pending + available wallet balances',
+      onClick: () => setActiveTab('Wallet'),
+    },
+    {
+      key: 'total_profit',
+      label: 'Total Profit',
+      icon: TrendingUp,
+      accent: 'amber',
+      value: financial ? formatKobo(totalProfitKobo) : '—',
+      detail: 'Lifetime platform fees earned',
+      onClick: () => setActiveTab('Platform Analytics'),
+    },
+    {
+      key: 'total_tasks',
+      label: 'Total Tasks',
+      icon: CheckSquare,
+      accent: 'indigo',
+      value: totalTasks.toLocaleString(),
+      detail: 'Tasks posted to the marketplace, all time',
       onClick: () => setActiveTab('Tasks'),
     },
     {
-      key: 'payout_health',
-      label: 'Payout Delivery Status',
-      icon: ShieldAlert,
+      key: 'total_submissions',
+      label: 'Total Submissions',
+      icon: ClipboardList,
+      accent: 'purple',
+      value: totalSubmissions.toLocaleString(),
+      detail: 'Task proofs submitted by workers, all time',
+      onClick: () => setActiveTab('Task Submissions'),
+    },
+    {
+      key: 'pending_reviews',
+      label: 'Pending Reviews',
+      icon: ShieldCheck,
       accent: 'rose',
-      value: `${widgets.payout_health.failed_today} failed payouts today`,
-      detail: `${widgets.payout_health.sent_over_threshold} delayed bank payouts`,
-      onClick: () => setActiveTab('Withdrawals'),
+      value: pendingReviews.toLocaleString(),
+      detail: 'Submissions awaiting a review decision',
+      onClick: () => setActiveTab('Submission Review'),
     },
-    {
-      key: 'risk_alerts',
-      label: 'Security & Risk Flags',
-      icon: AlertCircle,
-      accent: 'rose',
-      value: `${widgets.risk_alerts.new_high_or_critical_24h} high-risk alerts`,
-      detail: 'Flagged suspicious activity in last 24h',
-      onClick: () => setActiveTab('Workers'),
-    },
-    {
-      key: 'system_health',
-      label: 'System & Queue Health',
-      icon: Server,
-      accent: 'indigo',
-      value: `${widgets.system_health.failed_jobs} failed system jobs`,
-      detail: `${widgets.system_health.webhook_backlog} background tasks processing`,
-    },
-    {
-      key: 'earnings_today',
-      label: "Today's Worker Earnings",
-      icon: DollarSign,
-      accent: 'amber',
-      value: widgets.earnings_flow.approved_today.formatted,
-      detail: `Withdrawn: ${widgets.earnings_flow.withdrawn_today.formatted}`,
-    },
-  ] : [];
+  ];
 
   const accentClasses: Record<string, string> = {
-    purple: 'bg-purple-500/10 text-purple-500',
-    amber: 'bg-amber-500/10 text-amber-500',
     emerald: 'bg-emerald-500/10 text-emerald-500',
     blue: 'bg-blue-500/10 text-blue-500',
-    rose: 'bg-rose-500/10 text-rose-500',
+    amber: 'bg-amber-500/10 text-amber-500',
     indigo: 'bg-indigo-500/10 text-indigo-500',
+    purple: 'bg-purple-500/10 text-purple-500',
+    rose: 'bg-rose-500/10 text-rose-500',
   };
 
   return (
-    <motion.div
-      variants={containerVariants}
-      initial="hidden"
-      animate="visible"
-      className="space-y-4 sm:space-y-6"
-    >
+    <motion.div variants={containerVariants} initial="hidden" animate="visible" className="space-y-4 sm:space-y-6">
       {/* Welcome Header */}
       <motion.div variants={itemVariants} className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 bg-card rounded-xl sm:rounded-2xl p-4 sm:p-5 shadow-sm border border-border/60">
         <div>
@@ -268,12 +213,12 @@ export default function DashboardHome({ setActiveTab }: DashboardHomeProps) {
             Welcome back 👋
           </h1>
           <p className="text-xs sm:text-sm text-muted-foreground mt-0.5 sm:mt-1">
-            Here is a live overview of TaskFarm operations, worker activity, and payouts today.
+            Platform-wide totals and recent activity at a glance.
           </p>
         </div>
         <div className="flex items-center gap-2.5 sm:gap-3 shrink-0 self-start sm:self-auto">
           <div className="text-[11px] sm:text-xs font-mono text-muted-foreground bg-muted/50 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-lg border border-border/50">
-            {lastUpdated ? `Updated ${timeAgo(lastUpdated.toISOString())}` : loading ? 'Fetching live data…' : 'Live'}
+            {lastUpdated ? `Updated ${lastUpdated.toLocaleTimeString('en-NG', { hour: '2-digit', minute: '2-digit' })}` : loading ? 'Fetching live data…' : 'Live'}
           </div>
           <button
             onClick={() => setRefreshKey(k => k + 1)}
@@ -285,176 +230,150 @@ export default function DashboardHome({ setActiveTab }: DashboardHomeProps) {
         </div>
       </motion.div>
 
-      {widgetsError && (
+      {error && (
         <motion.div variants={itemVariants} className="bg-rose-500/10 text-rose-600 text-xs sm:text-sm rounded-xl px-3.5 py-2.5 sm:px-4 sm:py-3">
-          {widgetsError}
+          {error}
         </motion.div>
       )}
 
-      {/* Grid: 8 Real Widget Tiles - 2 columns on mobile, 4 on desktop */}
-      <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 md:gap-5">
-        {(widgetCards.length > 0 ? widgetCards : Array.from({ length: 8 })).map((card, idx) => {
-          if (!card || typeof card !== 'object' || !('key' in card)) {
-            return (
-              <div key={idx} className="bg-card rounded-xl sm:rounded-2xl p-3.5 sm:p-5 shadow-sm h-28 sm:h-38 animate-pulse" />
-            );
-          }
-          const typedCard = card as typeof widgetCards[number];
-          const Icon = typedCard.icon;
-          const Wrapper = typedCard.onClick ? motion.button : motion.div;
+      {/* Totals grid */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4 md:gap-5">
+        {tiles.map(tile => {
+          const Icon = tile.icon;
           return (
-            <Wrapper
-              key={typedCard.key}
+            <motion.button
+              key={tile.key}
               variants={itemVariants}
-              onClick={typedCard.onClick}
-              whileHover={typedCard.onClick ? { y: -3 } : undefined}
-              transition={{ type: "spring", stiffness: 400, damping: 25 }}
-              className={`text-left bg-card rounded-xl sm:rounded-2xl p-3.5 sm:p-5 md:p-6 shadow-sm flex flex-col justify-between border border-border/40 transition-all duration-200 ${typedCard.onClick ? 'cursor-pointer hover:border-primary/40' : ''}`}
+              onClick={tile.onClick}
+              whileHover={{ y: -3 }}
+              transition={{ type: 'spring', stiffness: 400, damping: 25 }}
+              className="text-left bg-card rounded-xl sm:rounded-2xl p-3.5 sm:p-5 md:p-6 shadow-sm flex flex-col justify-between border border-border/40 cursor-pointer hover:border-primary/40 transition-all duration-200"
             >
               <div className="flex items-center justify-between gap-1.5">
-                <span className="text-[10px] sm:text-xs font-semibold text-muted-foreground uppercase tracking-wider truncate">{typedCard.label}</span>
-                <div className={`p-1.5 sm:p-2.5 rounded-lg sm:rounded-xl shrink-0 ${accentClasses[typedCard.accent]}`}>
+                <span className="text-[10px] sm:text-xs font-semibold text-muted-foreground uppercase tracking-wider truncate">{tile.label}</span>
+                <div className={`p-1.5 sm:p-2.5 rounded-lg sm:rounded-xl shrink-0 ${accentClasses[tile.accent]}`}>
                   <Icon className="size-3.5 sm:size-4.5" />
                 </div>
               </div>
               <div className="mt-2.5 sm:mt-4">
-                <span className="text-base sm:text-xl lg:text-2xl font-bold tracking-tight font-heading block truncate">{typedCard.value}</span>
-                <p className="text-[11px] sm:text-sm text-muted-foreground mt-0.5 sm:mt-2 truncate">{typedCard.detail}</p>
+                <span className="text-lg sm:text-xl lg:text-2xl font-bold tracking-tight font-heading block truncate">{tile.value}</span>
+                <p className="text-[11px] sm:text-sm text-muted-foreground mt-0.5 sm:mt-2 truncate">{tile.detail}</p>
               </div>
-            </Wrapper>
+            </motion.button>
           );
         })}
       </div>
 
-      {/* Earnings sparkline + System queue depths */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
-        <motion.div variants={itemVariants} className="bg-card rounded-xl sm:rounded-2xl p-4 sm:p-6 shadow-sm space-y-3 sm:space-y-4 border border-border/40">
-          <div className="flex items-center justify-between">
-            <div>
-              <h3 className="font-heading font-semibold text-sm sm:text-base">Approved Worker Rewards (Last 7 Days)</h3>
-              <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">Daily total rewards approved for completed tasks across the platform</p>
-            </div>
-          </div>
-          {sparklineData.length > 0 ? (
-            <TrendChart id="earnings" data={sparklineData} labels={sparklineLabels} strokeColor="#f59e0b" fillColor="rgba(245, 158, 11, 0.08)" isCurrency />
-          ) : (
-            <div className="h-45 flex items-center justify-center text-xs sm:text-sm text-muted-foreground">Loading chart…</div>
-          )}
-        </motion.div>
-
-        <motion.div variants={itemVariants} className="bg-card rounded-xl sm:rounded-2xl p-4 sm:p-6 shadow-sm flex flex-col justify-between border border-border/40">
-          <div className="space-y-3 sm:space-y-4">
-            <h3 className="font-heading font-semibold text-sm sm:text-base">Background Job Queues</h3>
-            {queueDepthEntries.length === 0 ? (
-              <p className="text-xs sm:text-sm text-muted-foreground">No background jobs in queue right now.</p>
-            ) : (
-              <div className="grid grid-cols-2 gap-2.5 sm:gap-3 text-xs">
-                {queueDepthEntries.map(([queue, count]) => (
-                  <div key={queue} className="bg-muted/40 rounded-lg sm:rounded-xl p-2.5 sm:p-3.5 space-y-0.5 sm:space-y-1">
-                    <span className="text-muted-foreground text-[11px] sm:text-xs truncate block">{queueFriendlyNames[queue] ?? queue}</span>
-                    <div className="text-sm sm:text-base font-bold font-mono">{count}</div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-          <div className="border-t border-border/70 mt-4 sm:mt-5 pt-3 sm:pt-4 flex items-center justify-between text-xs sm:text-sm text-muted-foreground">
-            <span>Failed system jobs: <strong className="text-foreground font-mono">{widgets?.system_health.failed_jobs ?? '0'}</strong></span>
-            <span>Pending background tasks: <strong className="text-foreground font-mono">{widgets?.system_health.webhook_backlog ?? '0'}</strong></span>
-          </div>
-        </motion.div>
-      </div>
-
-      {/* Recent Activity + Top Workers */}
-      <div className="grid grid-cols-1 lg:grid-cols-5 gap-4 sm:gap-6">
-        <motion.div variants={itemVariants} className="lg:col-span-3 bg-card rounded-xl sm:rounded-2xl p-4 sm:p-6 shadow-sm border border-border/40">
+      {/* Recent activity: Tasks, Submissions, Approvals */}
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-4 sm:gap-6">
+        {/* Recent Tasks */}
+        <motion.div variants={itemVariants} className="bg-card rounded-xl sm:rounded-2xl p-4 sm:p-6 shadow-sm border border-border/40">
           <div className="flex items-center justify-between mb-1">
-            <div>
-              <h3 className="font-heading font-semibold text-sm sm:text-base">Live Platform Activity</h3>
-              <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">Real-time updates on worker registrations, new tasks, and payout requests</p>
-            </div>
-          </div>
-
-          <div className="divide-y divide-border/70 mt-2 sm:mt-3">
-            {activity.length === 0 && !loading && (
-              <div className="py-6 sm:py-8 text-center text-xs sm:text-sm text-muted-foreground">No platform activity recorded yet.</div>
-            )}
-            {activity.map(item => (
-              <div key={item.key} className="py-2.5 sm:py-3.5 flex items-start gap-2.5 sm:gap-3">
-                <div className={`p-1.5 sm:p-2 rounded-lg shrink-0 mt-0.5 ${
-                  item.kind === 'worker' ? 'bg-emerald-500/10 text-emerald-500' :
-                  item.kind === 'task' ? 'bg-blue-500/10 text-blue-500' :
-                  'bg-amber-500/10 text-amber-500'
-                }`}>
-                  {item.kind === 'worker' ? <Users className="size-3.5 sm:size-4" /> :
-                   item.kind === 'task' ? <CheckCircle className="size-3.5 sm:size-4" /> :
-                   <Wallet className="size-3.5 sm:size-4" />}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs sm:text-sm font-semibold text-foreground truncate">{item.title}</span>
-                    <span className="text-[10px] sm:text-xs text-muted-foreground shrink-0 font-mono">{timeAgo(item.timestamp)}</span>
-                  </div>
-                  <p className="text-xs sm:text-sm text-muted-foreground truncate mt-0.5">{item.subtitle}</p>
-                </div>
-              </div>
-            ))}
-          </div>
-        </motion.div>
-
-        <motion.div variants={itemVariants} className="lg:col-span-2 bg-card rounded-xl sm:rounded-2xl p-4 sm:p-6 shadow-sm border border-border/40">
-          <div className="flex items-center justify-between mb-1">
-            <div>
-              <h3 className="font-heading font-semibold text-sm sm:text-base">Top Performing Workers</h3>
-              <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">Ranked by total completed tasks and approval rate</p>
-            </div>
-            <button
-              onClick={() => setActiveTab('Leaderboards')}
-              className="text-primary hover:opacity-70 transition-opacity shrink-0"
-              title="See full leaderboard"
-            >
-              <Trophy className="size-4 sm:size-4.5" />
+            <h3 className="font-heading font-semibold text-sm sm:text-base flex items-center gap-2">
+              <CheckSquare className="size-4 text-muted-foreground" />
+              Recent Tasks
+            </h3>
+            <button onClick={() => setActiveTab('Tasks')} className="text-primary hover:opacity-70 transition-opacity shrink-0" title="View all tasks">
+              <ArrowRight className="size-4" />
             </button>
           </div>
-
           <div className="divide-y divide-border/70 mt-2 sm:mt-3">
-            {topWorkers.length === 0 && !loading && (
-              <div className="py-6 sm:py-8 text-center text-xs sm:text-sm text-muted-foreground">No workers registered yet.</div>
+            {recentTasks.length === 0 && !loading && (
+              <div className="py-6 sm:py-8 text-center text-xs sm:text-sm text-muted-foreground">No tasks posted yet.</div>
             )}
-            {topWorkers.map((worker, idx) => (
-              <div key={worker.uuid} className="py-2.5 sm:py-3 flex items-center gap-2.5 sm:gap-3">
-                <span className={`size-5 sm:size-6 rounded-full flex items-center justify-center text-[10px] sm:text-xs font-bold font-mono shrink-0 ${
-                  idx === 0 ? 'bg-amber-400/20 text-amber-600' :
-                  idx === 1 ? 'bg-slate-300/30 text-slate-500' :
-                  idx === 2 ? 'bg-orange-400/20 text-orange-600' :
-                  'bg-muted text-muted-foreground'
-                }`}>
-                  {idx + 1}
-                </span>
-                <div className="size-7 sm:size-9 rounded-full bg-primary/10 text-primary font-bold flex items-center justify-center text-[10px] sm:text-xs shrink-0 select-none">
-                  {worker.full_name.split(' ').map(n => n[0]).slice(0, 2).join('')}
+            {recentTasks.map(task => (
+              <div key={task.uuid} className="py-2.5 sm:py-3 space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs sm:text-sm font-semibold text-foreground truncate">{task.title}</span>
+                  <span className={`text-[9px] sm:text-[10px] font-bold px-1.5 py-0.5 rounded-full shrink-0 uppercase ${taskStatusBadge[task.status] ?? 'bg-muted text-muted-foreground'}`}>
+                    {task.status.replace('_', ' ')}
+                  </span>
                 </div>
-                <div className="min-w-0 flex-1">
-                  <span className="text-xs sm:text-sm font-semibold text-foreground block truncate">{worker.full_name}</span>
-                  <span className="text-[11px] sm:text-xs text-muted-foreground">Level {worker.level} · {Math.round(worker.approval_rate)}% approval</span>
+                <div className="flex items-center justify-between text-[11px] sm:text-xs text-muted-foreground">
+                  <span>{task.reward.formatted} · {task.slots_taken}/{task.total_slots} slots</span>
+                  <span className="font-mono flex items-center gap-1"><Clock className="size-3" />{timeAgo(task.created_at)}</span>
                 </div>
-                <span className="text-xs sm:text-sm font-bold font-mono text-foreground shrink-0 flex items-center gap-1">
-                  <ArrowUpRight className="size-3 sm:size-3.5 text-emerald-500" />
-                  {worker.tasks_completed_count}
-                </span>
               </div>
             ))}
           </div>
+        </motion.div>
 
-          <button
-            onClick={() => setActiveTab('Leaderboards')}
-            className="w-full mt-3 text-sm text-primary hover:underline font-semibold flex items-center justify-center gap-1 cursor-pointer"
-          >
-            See full leaderboard
-            <ArrowRight className="size-3.5" />
-          </button>
+        {/* Recent Submissions */}
+        <motion.div variants={itemVariants} className="bg-card rounded-xl sm:rounded-2xl p-4 sm:p-6 shadow-sm border border-border/40">
+          <div className="flex items-center justify-between mb-1">
+            <h3 className="font-heading font-semibold text-sm sm:text-base flex items-center gap-2">
+              <ClipboardList className="size-4 text-muted-foreground" />
+              Recent Submissions
+            </h3>
+            <button onClick={() => setActiveTab('Task Submissions')} className="text-primary hover:opacity-70 transition-opacity shrink-0" title="View all submissions">
+              <ArrowRight className="size-4" />
+            </button>
+          </div>
+          <div className="divide-y divide-border/70 mt-2 sm:mt-3">
+            {recentSubmissions.length === 0 && !loading && (
+              <div className="py-6 sm:py-8 text-center text-xs sm:text-sm text-muted-foreground">No submissions yet.</div>
+            )}
+            {recentSubmissions.map(sub => (
+              <div key={sub.uuid} className="py-2.5 sm:py-3 space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs sm:text-sm font-semibold text-foreground truncate">{sub.worker?.name ?? 'Unknown worker'}</span>
+                  <span className={`text-[9px] sm:text-[10px] font-bold px-1.5 py-0.5 rounded-full shrink-0 uppercase ${submissionStatusBadge[sub.status] ?? 'bg-muted text-muted-foreground'}`}>
+                    {sub.status.replace('_', ' ')}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-[11px] sm:text-xs text-muted-foreground">
+                  <span className="truncate max-w-40">{sub.task?.title ?? 'Unknown task'}</span>
+                  <span className="font-mono flex items-center gap-1 shrink-0"><Clock className="size-3" />{timeAgo(sub.submitted_at)}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </motion.div>
+
+        {/* Recent Approvals */}
+        <motion.div variants={itemVariants} className="bg-card rounded-xl sm:rounded-2xl p-4 sm:p-6 shadow-sm border border-border/40">
+          <div className="flex items-center justify-between mb-1">
+            <h3 className="font-heading font-semibold text-sm sm:text-base flex items-center gap-2">
+              <CircleCheck className="size-4 text-muted-foreground" />
+              Recent Approvals
+            </h3>
+            <button onClick={() => setActiveTab('Submission Review')} className="text-primary hover:opacity-70 transition-opacity shrink-0" title="Go to review queue">
+              <Eye className="size-4" />
+            </button>
+          </div>
+          <div className="divide-y divide-border/70 mt-2 sm:mt-3">
+            {recentApprovals.length === 0 && !loading && (
+              <div className="py-6 sm:py-8 text-center text-xs sm:text-sm text-muted-foreground">No approvals yet.</div>
+            )}
+            {recentApprovals.map(sub => (
+              <div key={sub.uuid} className="py-2.5 sm:py-3 space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs sm:text-sm font-semibold text-foreground truncate flex items-center gap-1.5">
+                    <CircleCheck className="size-3.5 text-emerald-500 shrink-0" />
+                    {sub.worker?.name ?? 'Unknown worker'}
+                  </span>
+                  <span className="text-xs sm:text-sm font-bold font-mono text-emerald-600 dark:text-emerald-400 shrink-0">
+                    {sub.reward_posted?.formatted ?? ''}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-[11px] sm:text-xs text-muted-foreground">
+                  <span className="truncate max-w-40">{sub.task?.title ?? 'Unknown task'}</span>
+                  <span className="font-mono flex items-center gap-1 shrink-0"><Clock className="size-3" />{timeAgo(sub.reviewed_at)}</span>
+                </div>
+              </div>
+            ))}
+          </div>
         </motion.div>
       </div>
+
+      <motion.button
+        variants={itemVariants}
+        onClick={() => setActiveTab('Platform Analytics')}
+        className="w-full sm:w-auto flex items-center justify-center gap-2 text-sm font-semibold text-primary hover:underline cursor-pointer"
+      >
+        View full platform analytics
+        <ArrowRight className="size-3.5" />
+      </motion.button>
     </motion.div>
   );
 }

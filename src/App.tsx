@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { Routes, Route, Navigate, useNavigate } from 'react-router-dom';
 import {
   Search,
   Bell,
@@ -10,6 +11,7 @@ import {
 import { motion, AnimatePresence } from 'framer-motion';
 import { withdrawalApi } from '@/lib/api/withdrawal';
 import { supportApi } from '@/lib/api/support';
+import { TAB_ROUTES, pathForTab } from '@/lib/routes';
 
 // Import Types
 import type {
@@ -58,6 +60,7 @@ import AdminsPage from './pages/AdminsPage';
 import SettingsPage from './pages/Settings';
 import QueuesMonitor from './pages/QueuesMonitor';
 import Integrations from './pages/Integrations';
+import PlatformAnalytics from './pages/PlatformAnalytics';
 import RevenueAnalytics from './pages/RevenueAnalytics';
 import UserGrowthAnalytics from './pages/UserGrowthAnalytics';
 
@@ -69,8 +72,10 @@ import { useAuth } from '@/context/AuthContext';
 
 export default function App() {
   const { status, user, logout } = useAuth();
-  // Navigation tabs
-  const [activeTab, setActiveTab] = useState<string>('Dashboard');
+  const navigate = useNavigate();
+  // Navigation: goToTab() is a compatibility shim for pages that still
+  // request navigation by the old tab-name strings (e.g. "Task Submissions").
+  const goToTab = (tab: string) => navigate(pathForTab(tab));
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState<boolean>(false);
 
   // Dark/Light Mode
@@ -196,8 +201,6 @@ export default function App() {
           ========================================== */}
       <div className="hidden md:flex">
         <Sidebar
-          activeTab={activeTab}
-          setActiveTab={(tab) => setActiveTab(tab as any)}
           submissions={submissions}
           pendingWithdrawalsCount={pendingWithdrawalsCount}
           supportOpenCount={supportOpenCount}
@@ -225,8 +228,6 @@ export default function App() {
               className="relative z-10 shadow-lg"
             >
               <Sidebar
-                activeTab={activeTab}
-                setActiveTab={(tab) => setActiveTab(tab as any)}
                 submissions={submissions}
                 pendingWithdrawalsCount={pendingWithdrawalsCount}
                 supportOpenCount={supportOpenCount}
@@ -279,7 +280,7 @@ export default function App() {
                   <div
                     key={w.id}
                     className="px-3.5 py-2.5 hover:bg-muted/40 cursor-pointer flex justify-between"
-                    onClick={() => { setActiveTab('Workers'); setShowSearchResults(false); setGlobalSearch(''); }}
+                    onClick={() => { goToTab('Workers'); setShowSearchResults(false); setGlobalSearch(''); }}
                   >
                     <span className="font-semibold">{w.name}</span>
                     <span className="font-mono text-xs text-muted-foreground">{w.id}</span>
@@ -292,7 +293,7 @@ export default function App() {
                   <div
                     key={t.id}
                     className="px-3.5 py-2.5 hover:bg-muted/40 cursor-pointer flex justify-between"
-                    onClick={() => { setActiveTab('Tasks'); setShowSearchResults(false); setGlobalSearch(''); }}
+                    onClick={() => { goToTab('Tasks'); setShowSearchResults(false); setGlobalSearch(''); }}
                   >
                     <span className="font-semibold truncate max-w-37.5">{t.title}</span>
                     <span className="font-mono text-xs text-muted-foreground">{t.id}</span>
@@ -377,163 +378,49 @@ export default function App() {
             ========================================== */}
         <div className="flex-1 overflow-y-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-8 bg-background">
 
-          {activeTab === 'Dashboard' && (
-            <DashboardHome
-              setActiveTab={(tab) => setActiveTab(tab as any)}
-            />
-          )}
+          <Routes>
+            <Route path="/" element={<Navigate to={TAB_ROUTES.Dashboard} replace />} />
 
-          {activeTab === 'Revenue Analytics' && (
-            <RevenueAnalytics />
-          )}
+            <Route path={TAB_ROUTES.Dashboard} element={<DashboardHome setActiveTab={goToTab} />} />
+            <Route path={TAB_ROUTES['Platform Analytics']} element={<PlatformAnalytics setActiveTab={goToTab} />} />
+            <Route path={TAB_ROUTES['Revenue Analytics']} element={<RevenueAnalytics />} />
+            <Route path={TAB_ROUTES['User Growth']} element={<UserGrowthAnalytics />} />
 
-          {activeTab === 'User Growth' && (
-            <UserGrowthAnalytics />
-          )}
+            <Route path={TAB_ROUTES.Workers} element={<WorkerManagement onAddAuditLog={handleAddAuditLog} />} />
+            <Route path={TAB_ROUTES['Worker Verification']} element={<WorkerVerification onAddAuditLog={handleAddAuditLog} />} />
+            <Route path={TAB_ROUTES['Worker Groups']} element={<WorkerGroups onAddAuditLog={handleAddAuditLog} />} />
 
-          {activeTab === 'Workers' && (
-            <WorkerManagement
-              onAddAuditLog={handleAddAuditLog}
-            />
-          )}
+            <Route path={TAB_ROUTES.Tasks} element={<TaskManagement onAddAuditLog={handleAddAuditLog} setActiveTab={goToTab} />} />
+            <Route path={TAB_ROUTES['Task Categories']} element={<TaskCategories onAddAuditLog={handleAddAuditLog} />} />
+            <Route path={TAB_ROUTES['Task Types']} element={<TaskTypes onAddAuditLog={handleAddAuditLog} />} />
+            <Route path={TAB_ROUTES['Task Assignments']} element={<TaskAssignments />} />
+            <Route path={TAB_ROUTES['Task Submissions']} element={<TaskSubmissions onAddAuditLog={handleAddAuditLog} />} />
+            <Route path={TAB_ROUTES['Submission Review']} element={<SubmissionReview onAddAuditLog={handleAddAuditLog} />} />
 
-          {activeTab === 'Worker Verification' && (
-            <WorkerVerification
-              onAddAuditLog={handleAddAuditLog}
-            />
-          )}
+            <Route path={TAB_ROUTES.Wallet} element={<WalletManager onAddAuditLog={handleAddAuditLog} />} />
+            <Route path={TAB_ROUTES['Wallet Transactions']} element={<WalletTransactions />} />
+            <Route path={TAB_ROUTES.Withdrawals} element={<Withdrawals onAddAuditLog={handleAddAuditLog} />} />
 
-          {activeTab === 'Worker Groups' && (
-            <WorkerGroups
-              onAddAuditLog={handleAddAuditLog}
-            />
-          )}
+            <Route path={TAB_ROUTES.Bonuses} element={<Bonuses onAddAuditLog={handleAddAuditLog} />} />
+            <Route path={TAB_ROUTES.Achievements} element={<AchievementsPage onAddAuditLog={handleAddAuditLog} />} />
+            <Route path={TAB_ROUTES.Levels} element={<LevelsConfig onAddAuditLog={handleAddAuditLog} />} />
+            <Route path={TAB_ROUTES.Leaderboards} element={<Leaderboards />} />
+            <Route path={TAB_ROUTES['Referral Program']} element={<ReferralProgram onAddAuditLog={handleAddAuditLog} setActiveTab={goToTab} />} />
 
-          {activeTab === 'Tasks' && (
-            <TaskManagement
-              onAddAuditLog={handleAddAuditLog}
-              setActiveTab={(tab) => setActiveTab(tab as any)}
-            />
-          )}
+            <Route path={TAB_ROUTES.Announcements} element={<AnnouncementsManager onAddAuditLog={handleAddAuditLog} />} />
+            <Route path={TAB_ROUTES['Support Tickets']} element={<SupportTickets />} />
 
-          {activeTab === 'Task Categories' && (
-            <TaskCategories
-              onAddAuditLog={handleAddAuditLog}
-            />
-          )}
+            <Route path={TAB_ROUTES.Reports} element={<Reports />} />
+            <Route path={TAB_ROUTES['Audit Logs']} element={<AuditLogs />} />
+            <Route path={TAB_ROUTES['Activity Logs']} element={<ActivityLogs />} />
+            <Route path={TAB_ROUTES['Roles & Permissions']} element={<RolesPermissions onAddAuditLog={handleAddAuditLog} />} />
+            <Route path={TAB_ROUTES.Admins} element={<AdminsPage />} />
+            <Route path={TAB_ROUTES.Settings} element={<SettingsPage onAddAuditLog={handleAddAuditLog} />} />
+            <Route path={TAB_ROUTES.Queues} element={<QueuesMonitor />} />
+            <Route path={TAB_ROUTES.Integrations} element={<Integrations />} />
 
-          {activeTab === 'Task Types' && (
-            <TaskTypes
-              onAddAuditLog={handleAddAuditLog}
-            />
-          )}
-
-          {activeTab === 'Task Assignments' && (
-            <TaskAssignments />
-          )}
-
-          {activeTab === 'Task Submissions' && (
-            <TaskSubmissions
-              onAddAuditLog={handleAddAuditLog}
-            />
-          )}
-
-          {activeTab === 'Submission Review' && (
-            <SubmissionReview
-              onAddAuditLog={handleAddAuditLog}
-            />
-          )}
-
-          {activeTab === 'Wallet' && (
-            <WalletManager
-              onAddAuditLog={handleAddAuditLog}
-            />
-          )}
-
-          {activeTab === 'Wallet Transactions' && (
-            <WalletTransactions />
-          )}
-
-          {activeTab === 'Withdrawals' && (
-            <Withdrawals
-              onAddAuditLog={handleAddAuditLog}
-            />
-          )}
-
-          {activeTab === 'Bonuses' && (
-            <Bonuses
-              onAddAuditLog={handleAddAuditLog}
-            />
-          )}
-
-          {activeTab === 'Achievements' && (
-            <AchievementsPage
-              onAddAuditLog={handleAddAuditLog}
-            />
-          )}
-
-          {activeTab === 'Levels' && (
-            <LevelsConfig
-              onAddAuditLog={handleAddAuditLog}
-            />
-          )}
-
-          {activeTab === 'Leaderboards' && (
-            <Leaderboards />
-          )}
-
-          {activeTab === 'Referral Program' && (
-            <ReferralProgram
-              onAddAuditLog={handleAddAuditLog}
-              setActiveTab={setActiveTab}
-            />
-          )}
-
-          {activeTab === 'Announcements' && (
-            <AnnouncementsManager
-              onAddAuditLog={handleAddAuditLog}
-            />
-          )}
-
-          {activeTab === 'Support Tickets' && (
-            <SupportTickets />
-          )}
-
-          {activeTab === 'Reports' && (
-            <Reports />
-          )}
-
-          {activeTab === 'Audit Logs' && (
-            <AuditLogs />
-          )}
-
-          {activeTab === 'Activity Logs' && (
-            <ActivityLogs />
-          )}
-
-          {activeTab === 'Roles & Permissions' && (
-            <RolesPermissions
-              onAddAuditLog={handleAddAuditLog}
-            />
-          )}
-
-          {activeTab === 'Admins' && (
-            <AdminsPage />
-          )}
-
-          {activeTab === 'Settings' && (
-            <SettingsPage
-              onAddAuditLog={handleAddAuditLog}
-            />
-          )}
-
-          {activeTab === 'Queues' && (
-            <QueuesMonitor />
-          )}
-
-          {activeTab === 'Integrations' && (
-            <Integrations />
-          )}
+            <Route path="*" element={<Navigate to={TAB_ROUTES.Dashboard} replace />} />
+          </Routes>
 
         </div>
 

@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   Compass, 
@@ -27,14 +28,14 @@ import {
   LineChart,
   UserPlus,
   Terminal,
-  Globe
+  Globe,
+  BarChart3
 } from 'lucide-react';
 import type { Submission } from '../types/admin';
 import { useAuth } from '@/context/AuthContext';
+import { TAB_ROUTES } from '@/lib/routes';
 
 interface SidebarProps {
-  activeTab: string;
-  setActiveTab: (tab: string) => void;
   submissions: Submission[];
   pendingWithdrawalsCount: number;
   supportOpenCount: number;
@@ -43,8 +44,6 @@ interface SidebarProps {
 }
 
 export default function Sidebar({
-  activeTab,
-  setActiveTab,
   submissions,
   pendingWithdrawalsCount,
   supportOpenCount,
@@ -52,6 +51,7 @@ export default function Sidebar({
   onCloseMobile
 }: SidebarProps) {
   const { user, logout } = useAuth();
+  const location = useLocation();
   const displayName = user ? `${user.first_name} ${user.last_name}`.trim() : 'Admin';
   const displayEmail = user?.email ?? '';
   const initials = user ? `${user.first_name[0] ?? ''}${user.last_name[0] ?? ''}`.toUpperCase() || 'A' : 'A';
@@ -114,6 +114,7 @@ export default function Sidebar({
     {
       name: 'Analytics & Insights',
       items: [
+        { name: 'Analytics', tabName: 'Platform Analytics', icon: BarChart3 },
         { name: 'Revenue & Profit', tabName: 'Revenue Analytics', icon: LineChart },
         { name: 'User Growth', tabName: 'User Growth', icon: UserPlus },
       ]
@@ -281,14 +282,15 @@ export default function Sidebar({
                       className="overflow-hidden space-y-1.5"
                     >
                       {cat.items.map(item => {
-                        const isActive = activeTab === item.tabName;
+                        const itemPath = TAB_ROUTES[item.tabName] ?? '/dashboard';
+                        const isActive = location.pathname === itemPath;
                         const badgeCount = getBadgeCount(item);
-                        
+
                         return (
-                          <button
+                          <Link
                             key={item.name}
+                            to={itemPath}
                             onClick={() => {
-                              setActiveTab(item.tabName);
                               if (isMobile && onCloseMobile) {
                                 onCloseMobile();
                               }
@@ -357,7 +359,7 @@ export default function Sidebar({
                                 )}
                               </span>
                             )}
-                          </button>
+                          </Link>
                         );
                       })}
                     </motion.div>
