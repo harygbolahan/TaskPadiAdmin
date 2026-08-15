@@ -153,33 +153,6 @@ function release(uuid: string): Promise<{ released: boolean }> {
   return apiRequest<{ released: boolean }>(`/admin/submissions/${uuid}/release`, { method: "POST" })
 }
 
-function bulkApprove(submissionUuids: string[]): Promise<{ approved_count: number; skipped_count: number }> {
-  return apiRequest<{ approved_count: number; skipped_count: number }>(`/admin/submissions/bulk-approve`, {
-    method: "POST",
-    body: { submission_uuids: submissionUuids },
-  })
-}
-
-export interface BulkRejectPayload {
-  uuids?: string[]
-  submission_uuids?: string[]
-  rejection_reason_code?: RejectionReasonCode
-  reason_code?: RejectionReasonCode
-  review_note?: string
-  note?: string
-}
-
-function bulkReject(payload: BulkRejectPayload): Promise<{ rejected_count: number; skipped_count: number }> {
-  return apiRequest<{ rejected_count: number; skipped_count: number }>(`/admin/submissions/bulk-reject`, {
-    method: "POST",
-    body: {
-      submission_uuids: payload.uuids ?? payload.submission_uuids,
-      reason_code: payload.rejection_reason_code ?? payload.reason_code,
-      note: payload.review_note ?? payload.note,
-    },
-  })
-}
-
 function bulkReview(
   submissionUuids: string[],
   verdict: "approve" | "reject",
@@ -203,7 +176,5 @@ export const submissionApi = {
   revoke,
   escalate,
   release,
-  bulkApprove,
-  bulkReject,
   bulkReview,
 }

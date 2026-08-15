@@ -13,7 +13,18 @@ import {
   CheckCircle2,
   XCircle,
   Copy,
-  Check
+  Check,
+  Music,
+  Users,
+  Send,
+  Heart,
+  Download,
+  Globe,
+  ClipboardList,
+  Share2,
+  Star,
+  MessageSquare,
+  Wallet
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import type { AuditLog } from '../types/admin';
@@ -34,6 +45,84 @@ function slugify(name: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/(^-|-$)/g, '');
+}
+
+function isEmoji(str: string): boolean {
+  if (!str) return false;
+  return /[\u{1F300}-\u{1F9FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}]/u.test(str) || (str.length <= 2 && !/[a-zA-Z0-9]/.test(str));
+}
+
+function InstagramIcon({ className = "size-5" }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <rect width="20" height="20" x="2" y="2" rx="5" ry="5" />
+      <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
+      <line x1="17.5" x2="17.51" y1="6.5" y2="6.5" />
+    </svg>
+  );
+}
+
+function YoutubeIcon({ className = "size-5" }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M2.5 17a24.12 24.12 0 0 1 0-10 2 2 0 0 1 1.4-1.4 49.56 49.56 0 0 1 16.2 0A2 2 0 0 1 21.5 7a24.12 24.12 0 0 1 0 10 2 2 0 0 1-1.4 1.4 49.55 49.55 0 0 1-16.2 0A2 2 0 0 1 2.5 17" />
+      <polygon points="10 15 15 12 10 9 10 15" fill="currentColor" />
+    </svg>
+  );
+}
+
+/** Renders clean Lucide icons or emoji for category icon strings without text overflowing */
+export function CategoryIcon({ icon, slug, className = "size-5" }: { icon?: string | null; slug?: string; className?: string }) {
+  const raw = (icon || slug || '').toLowerCase().trim();
+
+  // If it's an emoji string, render emoji
+  if (icon && isEmoji(icon)) {
+    return <span className="text-base sm:text-lg select-none leading-none">{icon}</span>;
+  }
+
+  // Known icon name mappings
+  if (raw.includes('instagram') || raw.includes('ig')) {
+    return <InstagramIcon className={`${className} text-pink-600 dark:text-pink-400`} />;
+  }
+  if (raw.includes('tiktok') || raw.includes('music')) {
+    return <Music className={`${className} text-sky-500`} />;
+  }
+  if (raw.includes('youtube') || raw.includes('yt') || raw.includes('video')) {
+    return <YoutubeIcon className={`${className} text-rose-600 dark:text-rose-400`} />;
+  }
+  if (raw.includes('telegram') || raw.includes('send')) {
+    return <Send className={`${className} text-blue-500`} />;
+  }
+  if (raw.includes('engagement') || raw.includes('heart') || raw.includes('like')) {
+    return <Heart className={`${className} text-rose-500`} />;
+  }
+  if (raw.includes('social') || raw.includes('users') || raw.includes('follow')) {
+    return <Users className={`${className} text-emerald-600 dark:text-emerald-400`} />;
+  }
+  if (raw.includes('app') || raw.includes('download') || raw.includes('install')) {
+    return <Download className={`${className} text-amber-500`} />;
+  }
+  if (raw.includes('website') || raw.includes('globe') || raw.includes('web') || raw.includes('visit')) {
+    return <Globe className={`${className} text-indigo-500`} />;
+  }
+  if (raw.includes('survey') || raw.includes('poll') || raw.includes('clipboard')) {
+    return <ClipboardList className={`${className} text-purple-500`} />;
+  }
+  if (raw.includes('share') || raw.includes('twitter') || raw.includes('x')) {
+    return <Share2 className={`${className} text-blue-400`} />;
+  }
+  if (raw.includes('review') || raw.includes('star')) {
+    return <Star className={`${className} text-amber-400`} />;
+  }
+  if (raw.includes('comment') || raw.includes('message')) {
+    return <MessageSquare className={`${className} text-teal-500`} />;
+  }
+  if (raw.includes('wallet') || raw.includes('pay')) {
+    return <Wallet className={`${className} text-emerald-500`} />;
+  }
+
+  // Fallback to FolderOpen — NEVER render raw long string text inside small icon circle
+  return <FolderOpen className={`${className} text-primary`} />;
 }
 
 /** Small inline UUID chip with a click-to-copy button — used so an external
@@ -383,7 +472,7 @@ export default function TaskCategories({ onAddAuditLog }: TaskCategoriesProps) {
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex items-center gap-3">
                         <div className="size-11 rounded-2xl bg-primary/10 text-primary font-bold text-base flex items-center justify-center shrink-0 border border-primary/20">
-                          {cat.icon ? <span>{cat.icon}</span> : <FolderOpen className="size-5" />}
+                          <CategoryIcon icon={cat.icon} slug={cat.slug} className="size-5" />
                         </div>
                         <div className="min-w-0">
                           <h3 className="font-heading font-bold text-base text-foreground leading-snug">{cat.name}</h3>
@@ -468,7 +557,9 @@ export default function TaskCategories({ onAddAuditLog }: TaskCategoriesProps) {
                     <tr key={cat.uuid} className="hover:bg-muted/30 transition-all">
                       <td className="p-4">
                         <div className="flex items-center gap-3">
-                          <span className="text-base">{cat.icon ?? '📁'}</span>
+                          <div className="size-8 rounded-xl bg-primary/10 flex items-center justify-center shrink-0 border border-primary/20">
+                            <CategoryIcon icon={cat.icon} slug={cat.slug} className="size-4" />
+                          </div>
                           <div className="min-w-0">
                             <span className="font-bold text-foreground block">{cat.name}</span>
                             <CopyableUuid uuid={cat.uuid} />
@@ -566,28 +657,47 @@ export default function TaskCategories({ onAddAuditLog }: TaskCategoriesProps) {
                   />
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="text-xs font-bold text-muted-foreground uppercase block mb-1">Icon / Emoji</label>
-                    <input
-                      type="text"
-                      placeholder="e.g. 📱"
-                      value={formIcon}
-                      onChange={(e) => setFormIcon(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"
-                    />
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-xs font-bold text-muted-foreground uppercase block">Icon / Emoji</label>
+                    <span className="text-[10px] text-muted-foreground">Type name or pick preset</span>
                   </div>
+                  <input
+                    type="text"
+                    placeholder="e.g. instagram, youtube, telegram, 📱"
+                    value={formIcon}
+                    onChange={(e) => setFormIcon(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"
+                  />
+                  {/* Preset Quick-Select Icons */}
+                  <div className="flex items-center gap-1.5 mt-2 flex-wrap">
+                    {['instagram', 'tiktok', 'telegram', 'youtube', 'heart', 'download', 'globe', 'clipboard', 'users'].map((iconPreset) => (
+                      <button
+                        key={iconPreset}
+                        type="button"
+                        onClick={() => setFormIcon(iconPreset)}
+                        className={`p-1.5 rounded-lg border transition-all cursor-pointer ${
+                          formIcon.toLowerCase().trim() === iconPreset
+                            ? 'bg-primary/10 border-primary text-primary'
+                            : 'bg-muted/40 hover:bg-muted border-border/40 text-muted-foreground hover:text-foreground'
+                        }`}
+                        title={`Select ${iconPreset}`}
+                      >
+                        <CategoryIcon icon={iconPreset} className="size-4" />
+                      </button>
+                    ))}
+                  </div>
+                </div>
 
-                  <div>
-                    <label className="text-xs font-bold text-muted-foreground uppercase block mb-1">Sort Order</label>
-                    <input
-                      type="number"
-                      placeholder="0"
-                      value={formSortOrder}
-                      onChange={(e) => setFormSortOrder(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"
-                    />
-                  </div>
+                <div>
+                  <label className="text-xs font-bold text-muted-foreground uppercase block mb-1">Sort Order</label>
+                  <input
+                    type="number"
+                    placeholder="0"
+                    value={formSortOrder}
+                    onChange={(e) => setFormSortOrder(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"
+                  />
                 </div>
 
                 {formError && <div className="text-xs font-bold text-rose-500">{formError}</div>}

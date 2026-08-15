@@ -101,7 +101,7 @@ export default function Withdrawals({ onAddAuditLog }: WithdrawalsProps) {
 
   // Reject / Abandon reason prompt
   const [promptUuid, setPromptUuid] = useState<string | null>(null);
-  const [promptKind, setPromptKind] = useState<'Reject' | 'Abandon' | null>(null);
+  const [promptKind, setPromptKind] = useState<'Reject' | 'Abandon' | 'Reconcile' | null>(null);
   const [rejectReasonCode, setRejectReasonCode] = useState<RejectionReasonCode>('SUSPECTED_FRAUD');
   const [promptNote, setPromptNote] = useState('');
 
@@ -303,7 +303,7 @@ export default function Withdrawals({ onAddAuditLog }: WithdrawalsProps) {
     }
   }
 
-  function openPrompt(uuid: string, kind: 'Reject' | 'Abandon') {
+  function openPrompt(uuid: string, kind: 'Reject' | 'Abandon' | 'Reconcile') {
     setPromptUuid(uuid);
     setPromptKind(kind);
     setRejectReasonCode('SUSPECTED_FRAUD');
@@ -319,19 +319,22 @@ export default function Withdrawals({ onAddAuditLog }: WithdrawalsProps) {
   async function submitPrompt(e: FormEvent) {
     e.preventDefault();
     if (!promptUuid || !promptKind) return;
-    if (promptKind === 'Abandon' && !promptNote.trim()) return;
+    if (promptKind !== 'Reject' && !promptNote.trim()) return;
 
     setBusyUuid(promptUuid);
     setRowError(null);
     try {
       const updated = promptKind === 'Reject'
         ? await withdrawalApi.reject(promptUuid, rejectReasonCode, promptNote)
+        : promptKind === 'Reconcile'
+        ? await withdrawalApi.reconcile(promptUuid, promptNote.trim())
         : await withdrawalApi.abandon(promptUuid, promptNote.trim());
       replaceRow(updated);
+      const actionLabel = promptKind === 'Reject' ? 'Rejected' : promptKind === 'Reconcile' ? 'Reconciled (marked not sent)' : 'Abandoned';
       onAddAuditLog({
         id: `AUD-${Math.floor(1000 + Math.random() * 9000)}`,
         action: `${promptKind} Withdrawal`,
-        details: `${promptKind === 'Reject' ? `Rejected` : 'Abandoned'} withdrawal ${promptUuid}${promptKind === 'Reject' ? ` (${rejectReasonCode})` : ''}. ${promptNote.trim()}`,
+        details: `${actionLabel} withdrawal ${promptUuid}${promptKind === 'Reject' ? ` (${rejectReasonCode})` : ''}. ${promptNote.trim()}`,
         adminName: 'Super Admin',
         timestamp: new Date().toISOString(),
         status: 'Warning'
@@ -388,23 +391,31 @@ export default function Withdrawals({ onAddAuditLog }: WithdrawalsProps) {
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+    <div className="space-y-6 font-sans max-w-7xl mx-auto pb-12">
+      {/* Header Banner */}
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-heading font-semibold tracking-tight">Withdrawal Requests & Payouts</h1>
-          <p className="text-sm text-muted-foreground">Approve automated bank settlements, retry or abandon failed payouts, and manage the settlement bank registry.</p>
+          <h1 className="text-2xl sm:text-3xl font-heading font-bold tracking-tight text-foreground">Worker Payout Requests & Bank Disbursals</h1>
+          <p className="text-sm text-muted-foreground mt-0.5">
+            Review earner withdrawal requests, execute single or bulk payouts, manage failed disbursals, and monitor settlement bank integration health.
+          </p>
         </div>
 
-        <div className="flex bg-card border-none p-0.5 rounded-xl shadow-sm text-sm font-semibold">
+        {/* Tab Switcher */}
+        <div className="flex bg-muted/60 p-1 rounded-xl text-xs sm:text-sm font-semibold shrink-0">
           <button
             onClick={() => setActiveTab('Queue')}
-            className={`px-3 py-1.5 rounded-md transition-all cursor-pointer ${activeTab === 'Queue' ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:bg-muted'}`}
+            className={`px-3.5 py-2 rounded-lg transition-all cursor-pointer ${
+              activeTab === 'Queue' ? 'bg-card text-foreground shadow-sm font-bold' : 'text-muted-foreground hover:text-foreground'
+            }`}
           >
-            Withdrawals Queue
+            Payout Requests Queue
           </button>
           <button
             onClick={() => setActiveTab('Banks')}
-            className={`px-3 py-1.5 rounded-md transition-all cursor-pointer ${activeTab === 'Banks' ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:bg-muted'}`}
+            className={`px-3.5 py-2 rounded-lg transition-all cursor-pointer ${
+              activeTab === 'Banks' ? 'bg-card text-foreground shadow-sm font-bold' : 'text-muted-foreground hover:text-foreground'
+            }`}
           >
             Settlement Banks
           </button>
@@ -412,31 +423,47 @@ export default function Withdrawals({ onAddAuditLog }: WithdrawalsProps) {
       </div>
 
       {activeTab === 'Queue' ? (
-        <div className="space-y-6">
-          <div className="bg-card rounded-2xl p-6 shadow-sm flex flex-col md:flex-row md:items-center gap-3">
-            <div className="flex bg-muted p-0.5 rounded-xl text-sm font-semibold overflow-x-auto max-w-full">
-              {STATUS_TABS.map(status => (
-                <button
-                  key={status}
-                  onClick={() => { setStatusFilter(status); setPage(1); }}
-                  className={`px-3 py-1.5 rounded-md transition-all whitespace-nowrap cursor-pointer ${statusFilter === status ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
-                >
-                  {status === 'ALL' ? 'All' : STATUS_LABEL[status]}
-                </button>
-              ))}
+        <div className="space-y-4">
+          {/* Status Filter Pills & Options Bar */}
+          <div className="bg-card rounded-2xl p-4 sm:p-5 shadow-sm border border-border/40 space-y-3">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 no-scrollbar">
+                {STATUS_TABS.map((status) => (
+                  <button
+                    key={status}
+                    onClick={() => { setStatusFilter(status); setPage(1); }}
+                    className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-all whitespace-nowrap cursor-pointer border-none ${
+                      statusFilter === status
+                        ? 'bg-primary text-primary-foreground shadow-xs'
+                        : 'bg-muted/40 text-muted-foreground hover:bg-muted hover:text-foreground'
+                    }`}
+                  >
+                    {status === 'ALL' ? 'All Requests' : STATUS_LABEL[status]}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center gap-3 shrink-0">
+                <label className="flex items-center gap-2 text-xs font-bold text-muted-foreground cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={slaOnly}
+                    onChange={(e) => { setSlaOnly(e.target.checked); setPage(1); }}
+                    className="rounded size-4 accent-primary"
+                  />
+                  SLA Breached ({'>'} 24h)
+                </label>
+
+                {selectedUuids.size > 0 && (
+                  <button
+                    onClick={() => setBulkConfirmOpen(true)}
+                    className="flex items-center gap-1.5 bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold px-3.5 py-2 rounded-xl shadow-xs transition-all cursor-pointer border-none"
+                  >
+                    <CheckCheck className="size-4" /> Approve Selected ({selectedUuids.size})
+                  </button>
+                )}
+              </div>
             </div>
-            <label className="flex items-center gap-2 text-sm font-semibold text-muted-foreground cursor-pointer shrink-0">
-              <input type="checkbox" checked={slaOnly} onChange={(e) => { setSlaOnly(e.target.checked); setPage(1); }} className="rounded size-4" />
-              SLA breached (24h+)
-            </label>
-            {selectedUuids.size > 0 && (
-              <button
-                onClick={() => setBulkConfirmOpen(true)}
-                className="ml-auto flex items-center gap-1.5 bg-primary hover:bg-primary/90 text-primary-foreground text-sm font-bold px-3 py-1.5 rounded-xl shadow-sm cursor-pointer shrink-0"
-              >
-                <CheckCheck className="size-4" /> Approve Selected ({selectedUuids.size})
-              </button>
-            )}
           </div>
 
           {error && <div className="text-sm text-rose-500 font-semibold">{error}</div>}
@@ -655,7 +682,11 @@ export default function Withdrawals({ onAddAuditLog }: WithdrawalsProps) {
               {promptKind} Withdrawal
             </h3>
             <p className="text-sm text-muted-foreground mb-4">
-              {promptKind === 'Reject' ? 'Rejecting reverses the full held amount back to the worker\'s available balance.' : 'Abandoning gives up retrying a permanently failed payout and reverses funds back to the worker.'}
+              {promptKind === 'Reject'
+                ? 'Rejecting reverses the full held amount back to the worker\'s available balance.'
+                : promptKind === 'Reconcile'
+                ? 'Only confirm this if you\'ve checked the PocketFi dashboard directly and verified no matching transfer went out. This marks the stuck attempt as failed and unlocks Retry.'
+                : 'Abandoning gives up retrying a permanently failed payout and reverses funds back to the worker.'}
             </p>
 
             <form onSubmit={submitPrompt} className="space-y-4 font-sans text-sm">
@@ -673,9 +704,9 @@ export default function Withdrawals({ onAddAuditLog }: WithdrawalsProps) {
               )}
 
               <textarea
-                placeholder={promptKind === 'Abandon' ? 'Reason (required)...' : 'Additional note (optional)...'}
+                placeholder={promptKind === 'Reject' ? 'Additional note (optional)...' : 'Reason (required)...'}
                 rows={3}
-                required={promptKind === 'Abandon'}
+                required={promptKind !== 'Reject'}
                 value={promptNote}
                 onChange={(e) => setPromptNote(e.target.value)}
                 className="w-full border-none p-3 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 placeholder-muted-foreground/60"
@@ -816,11 +847,33 @@ export default function Withdrawals({ onAddAuditLog }: WithdrawalsProps) {
                       <div className="rounded-2xl bg-muted/10 overflow-hidden divide-y divide-muted/20">
                         <div className="p-3 bg-muted/20"><h3 className="font-heading font-semibold text-xs text-muted-foreground uppercase tracking-wider">Payout Attempts</h3></div>
                         {activeDetail.payouts.map(p => (
-                          <div key={p.uuid} className="p-3 flex justify-between items-center">
-                            <div><span className="font-medium block">Attempt #{p.attempt_number}</span><span className="text-xs text-muted-foreground font-mono">{p.provider_transfer_ref ?? p.failure_code ?? '—'}</span></div>
-                            <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-muted text-muted-foreground">{p.status}</span>
+                          <div key={p.uuid} className="p-3 space-y-2">
+                            <div className="flex justify-between items-center">
+                              <div><span className="font-medium block">Attempt #{p.attempt_number}</span><span className="text-xs text-muted-foreground font-mono">{p.provider_transfer_ref ?? p.failure_code ?? '—'}</span></div>
+                              <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-muted text-muted-foreground">{p.status}</span>
+                            </div>
+                            {p.raw_response && (
+                              <pre className="text-xs bg-muted/40 rounded-lg p-2 overflow-x-auto font-mono text-muted-foreground">{JSON.stringify(p.raw_response, null, 2)}</pre>
+                            )}
                           </div>
                         ))}
+                        {(() => {
+                          const latest = activeDetail.payouts.reduce((a, b) => b.attempt_number > a.attempt_number ? b : a);
+                          if (activeDetail.status !== 'PROCESSING' || latest.status !== 'INITIATED') return null;
+                          return (
+                            <div className="p-3 bg-amber-50 dark:bg-amber-950/20 space-y-2">
+                              <p className="text-xs text-amber-800 dark:text-amber-400">
+                                This attempt never received a response from the provider and can't resolve on its own. If you've verified on the PocketFi dashboard that it wasn't sent, mark it as not sent to unlock a retry.
+                              </p>
+                              <button
+                                onClick={() => openPrompt(activeDetail.uuid, 'Reconcile')}
+                                className="border border-amber-300 text-amber-800 dark:text-amber-400 hover:bg-amber-100 dark:hover:bg-amber-950/40 text-xs font-bold px-2.5 py-1 rounded transition-all cursor-pointer"
+                              >
+                                Mark as Not Sent
+                              </button>
+                            </div>
+                          );
+                        })()}
                       </div>
                     )}
 

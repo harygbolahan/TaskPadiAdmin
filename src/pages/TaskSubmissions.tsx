@@ -263,11 +263,11 @@ export default function TaskSubmissions({ onAddAuditLog }: TaskSubmissionsProps)
     if (selectedUuids.length === 0) return;
     setBulkBusy(true);
     try {
-      const res = await submissionApi.bulkApprove(selectedUuids);
+      const res = await submissionApi.bulkReview(selectedUuids, 'approve');
       onAddAuditLog({
         id: generateAuditId(),
         action: 'Bulk Approve Submissions',
-        details: `Bulk approved ${res.approved_count} submissions (${res.skipped_count} skipped).`,
+        details: `Queued ${res.queued} submissions for bulk approval.`,
         adminName: 'Super Admin',
         timestamp: new Date().toISOString(),
         status: 'Success',
@@ -285,15 +285,11 @@ export default function TaskSubmissions({ onAddAuditLog }: TaskSubmissionsProps)
     if (selectedUuids.length === 0) return;
     setBulkBusy(true);
     try {
-      const res = await submissionApi.bulkReject({
-        uuids: selectedUuids,
-        rejection_reason_code: bulkReasonCode,
-        review_note: bulkNote.trim() || undefined,
-      });
+      const res = await submissionApi.bulkReview(selectedUuids, 'reject', bulkReasonCode, bulkNote.trim() || undefined);
       onAddAuditLog({
         id: generateAuditId(),
         action: 'Bulk Reject Submissions',
-        details: `Bulk rejected ${res.rejected_count} submissions (${res.skipped_count} skipped).`,
+        details: `Queued ${res.queued} submissions for bulk rejection.`,
         adminName: 'Super Admin',
         timestamp: new Date().toISOString(),
         status: 'Warning',

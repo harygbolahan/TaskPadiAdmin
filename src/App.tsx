@@ -4,7 +4,6 @@ import {
   Bell,
   Sun,
   Moon,
-  Server,
   Zap,
   Menu
 } from 'lucide-react';
@@ -376,7 +375,7 @@ export default function App() {
         {/* ==========================================
             ACTIVE VIEW CONTENTS
             ========================================== */}
-        <div className="flex-1 overflow-y-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 bg-background">
+        <div className="flex-1 overflow-y-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-8 bg-background">
 
           {activeTab === 'Dashboard' && (
             <DashboardHome
@@ -413,6 +412,7 @@ export default function App() {
           {activeTab === 'Tasks' && (
             <TaskManagement
               onAddAuditLog={handleAddAuditLog}
+              setActiveTab={(tab) => setActiveTab(tab as any)}
             />
           )}
 

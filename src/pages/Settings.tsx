@@ -128,6 +128,12 @@ export default function Settings({ onAddAuditLog }: SettingsProps) {
     }
   };
 
+  const handleSavePayoutLimits = async () => {
+    const minOk = await handleSaveSetting('withdrawal.min_amount_kobo', Math.round(parseFloat(minWithdrawal) * 100), 'integer');
+    if (!minOk) return;
+    await handleSaveSetting('withdrawal.max_amount_kobo', Math.round(parseFloat(maxWithdrawal) * 100), 'integer');
+  };
+
   const handleSaveSecret = async (key: 'pocketfi.secret_key' | 'pocketfi.webhook_secret', value: string, clearInput: () => void) => {
     if (value.trim() === '') return;
     const saved = await handleSaveSetting(key, value.trim(), 'encrypted');
@@ -286,7 +292,7 @@ export default function Settings({ onAddAuditLog }: SettingsProps) {
                 <h2 className="text-base font-heading font-bold text-foreground flex items-center gap-2">
                   <CreditCard className="size-5 text-emerald-500" /> Payout & Withdrawal Limits
                 </h2>
-                {savedKey === 'withdrawal.min_amount_kobo' && (
+                {(savedKey === 'withdrawal.min_amount_kobo' || savedKey === 'withdrawal.max_amount_kobo') && (
                   <span className="bg-emerald-50 text-emerald-600 text-xs font-bold px-3 py-1 rounded-full flex items-center gap-1 border border-emerald-200">
                     <CheckCircle2 className="size-3.5" /> Saved
                   </span>
@@ -320,11 +326,11 @@ export default function Settings({ onAddAuditLog }: SettingsProps) {
               <div className="pt-2 flex justify-end">
                 <button
                   type="button"
-                  disabled={savingKey === 'withdrawal.min_amount_kobo'}
-                  onClick={() => handleSaveSetting('withdrawal.min_amount_kobo', Math.round(parseFloat(minWithdrawal) * 100), 'integer')}
+                  disabled={savingKey === 'withdrawal.min_amount_kobo' || savingKey === 'withdrawal.max_amount_kobo'}
+                  onClick={() => void handleSavePayoutLimits()}
                   className="bg-primary hover:bg-primary/90 text-primary-foreground text-xs sm:text-sm font-bold px-6 py-2.5 rounded-xl shadow-xs transition-all cursor-pointer border-none flex items-center gap-2 disabled:opacity-40"
                 >
-                  {savingKey === 'withdrawal.min_amount_kobo' ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}
+                  {(savingKey === 'withdrawal.min_amount_kobo' || savingKey === 'withdrawal.max_amount_kobo') ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}
                   Save Payout Limits
                 </button>
               </div>

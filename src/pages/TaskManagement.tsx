@@ -18,17 +18,21 @@ import {
   List,
   RotateCcw,
   CheckSquare,
-  Layers
+  Layers,
+  Eye,
+  Copy,
+  Check
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import type { AuditLog } from '../types/admin';
 import { ApiError } from '../lib/apiClient';
-import { taskApi, type TaskListItem, type TaskType, type TaskStatus } from '../lib/api/task';
+import { taskApi, type TaskListItem, type TaskDetail, type TaskType, type TaskStatus } from '../lib/api/task';
 import { taskCategoryApi, type TaskCategory } from '../lib/api/taskCategory';
 import { taskTypeApi, type TaskType as TaskTypeConfig } from '../lib/api/taskType';
 
 interface TaskManagementProps {
   onAddAuditLog: (log: AuditLog) => void;
+  setActiveTab?: (tab: string) => void;
 }
 
 function errorMessage(err: unknown): string {
@@ -102,6 +106,38 @@ export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
   const [newExpiresAt, setNewExpiresAt] = useState('');
   const [creatorError, setCreatorError] = useState('');
   const [creatorBusy, setCreatorBusy] = useState(false);
+
+  // View Task Details Drawer state
+  const [selectedTaskUuid, setSelectedTaskUuid] = useState<string | null>(null);
+  const [detailTask, setDetailTask] = useState<TaskDetail | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState('');
+  const [copiedInstructions, setCopiedInstructions] = useState(false);
+
+  // Fetch task detail when selectedTaskUuid changes
+  useEffect(() => {
+    if (!selectedTaskUuid) {
+      setDetailTask(null);
+      return;
+    }
+    let cancelled = false;
+    async function load() {
+      setDetailLoading(true);
+      setDetailError('');
+      try {
+        const t = await taskApi.show(selectedTaskUuid!);
+        if (!cancelled) setDetailTask(t);
+      } catch (err) {
+        if (!cancelled) setDetailError(errorMessage(err));
+      } finally {
+        if (!cancelled) setDetailLoading(false);
+      }
+    }
+    void load();
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedTaskUuid, refreshKey]);
 
   useEffect(() => {
     async function loadCategories() {
@@ -598,7 +634,11 @@ export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
                           <span className="text-[10px] font-bold text-primary uppercase tracking-wider block font-mono">
                             {task.type}
                           </span>
-                          <h3 className="font-heading font-bold text-base text-foreground leading-snug hover:text-primary transition-colors line-clamp-2 mt-0.5">
+                          <h3
+                            onClick={() => setSelectedTaskUuid(task.uuid)}
+                            className="font-heading font-bold text-base text-foreground leading-snug hover:text-primary transition-colors line-clamp-2 mt-0.5 cursor-pointer"
+                            title="Click to view task details"
+                          >
                             {task.title}
                           </h3>
                         </div>
@@ -611,7 +651,7 @@ export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
                       {/* Reward and Slot Telemetry */}
                       <div className="grid grid-cols-2 gap-2 bg-muted/20 p-3 rounded-xl text-xs">
                         <div>
-                          <span className="text-muted-foreground block text-[10px] uppercase font-semibold">Reward / Slot</span>
+                          <span className="text-muted-foreground block text-[10px] uppercase font-semibold">Reward / Task</span>
                           <span className="font-bold font-mono text-emerald-600 dark:text-emerald-400 text-sm">
                             {task.reward.formatted}
                           </span>
@@ -644,6 +684,13 @@ export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
                     {/* Footer Actions */}
                     <div className="pt-3 border-t border-border/30 flex items-center justify-between gap-2">
                       <div className="flex items-center gap-1.5">
+                        <button
+                          onClick={() => setSelectedTaskUuid(task.uuid)}
+                          className="p-1.5 text-primary hover:text-primary/80 bg-primary/10 hover:bg-primary/20 rounded-lg transition-colors cursor-pointer"
+                          title="View Task Details"
+                        >
+                          <Eye className="size-4" />
+                        </button>
                         <button
                           onClick={() => openFieldModal(task, 'extend')}
                           className="p-1.5 text-muted-foreground hover:text-foreground bg-muted/40 hover:bg-muted rounded-lg transition-colors cursor-pointer"
@@ -754,8 +801,8 @@ export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
                   tasks.map((task) => (
                     <tr key={task.uuid} className="hover:bg-muted/30 transition-all">
                       <td className="p-4">
-                        <div className="min-w-0">
-                          <span className="font-bold text-foreground block truncate">{task.title}</span>
+                        <div className="min-w-0 cursor-pointer" onClick={() => setSelectedTaskUuid(task.uuid)}>
+                          <span className="font-bold text-foreground block truncate hover:text-primary transition-colors">{task.title}</span>
                           <span className="text-xs text-muted-foreground font-mono block">UUID: #{task.uuid.slice(0, 8)}</span>
                         </div>
                       </td>
@@ -773,6 +820,13 @@ export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
                       </td>
                       <td className="p-4 text-right">
                         <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            onClick={() => setSelectedTaskUuid(task.uuid)}
+                            className="bg-primary/10 hover:bg-primary/20 text-primary font-bold rounded-lg text-xs px-2.5 py-1 transition-all cursor-pointer flex items-center gap-1"
+                            title="View Task Details"
+                          >
+                            <Eye className="size-3.5" /> View
+                          </button>
                           {task.status === 'DRAFT' || task.status === 'SCHEDULED' ? (
                             <button
                               onClick={() => void handlePublishTask(task)}
@@ -1095,6 +1149,260 @@ export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
                 </button>
               </div>
             </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* View Task Details Drawer */}
+      <AnimatePresence>
+        {selectedTaskUuid && (
+          <div className="fixed inset-0 z-50 overflow-hidden" role="dialog" aria-modal="true">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="absolute inset-0 bg-slate-950/60 backdrop-blur-xs"
+              onClick={() => setSelectedTaskUuid(null)}
+            />
+
+            <div className="pointer-events-none fixed inset-y-0 right-0 flex max-w-full pl-0 sm:pl-6">
+              <motion.div
+                initial={{ x: '100%' }}
+                animate={{ x: 0 }}
+                exit={{ x: '100%' }}
+                transition={{ type: 'spring', damping: 25, stiffness: 220 }}
+                className="pointer-events-auto w-screen max-w-full sm:max-w-xl md:max-w-2xl bg-card shadow-2xl flex flex-col justify-between sm:rounded-l-3xl border-l border-border/40 overflow-hidden"
+              >
+                {/* Drawer Header */}
+                <div className="px-5 sm:px-6 py-4 bg-muted/30 flex items-center justify-between border-b border-border/30">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="size-11 rounded-2xl bg-primary/10 text-primary font-bold text-base flex items-center justify-center shrink-0 border border-primary/20">
+                      <Eye className="size-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h2 className="text-base sm:text-lg font-heading font-bold text-foreground truncate">Task Campaign Details</h2>
+                        {detailTask && (
+                          <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${statusBadgeClasses(detailTask.status)}`}>
+                            {detailTask.status}
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-xs text-muted-foreground font-mono block truncate">
+                        UUID: #{selectedTaskUuid}
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => setSelectedTaskUuid(null)}
+                    className="p-2 text-muted-foreground hover:text-foreground rounded-xl hover:bg-muted transition-all border-none shrink-0 cursor-pointer"
+                  >
+                    <X className="size-5" />
+                  </button>
+                </div>
+
+                {/* Drawer Body */}
+                <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-6 space-y-6">
+                  {detailLoading ? (
+                    <div className="py-20 flex flex-col items-center justify-center gap-3">
+                      <Loader2 className="size-8 animate-spin text-primary" />
+                      <span className="text-sm text-muted-foreground font-medium">Fetching task details...</span>
+                    </div>
+                  ) : detailError ? (
+                    <div className="p-4 bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 rounded-2xl text-sm font-semibold">
+                      {detailError}
+                    </div>
+                  ) : detailTask ? (
+                    <>
+                      {/* Title & Metadata Header */}
+                      <div className="bg-card rounded-2xl p-5 border border-border/40 space-y-3 shadow-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-primary font-mono uppercase tracking-wider">
+                            {detailTask.type}
+                          </span>
+                          {detailTask.category && (
+                            <span className="bg-muted px-2.5 py-1 rounded-full text-xs font-semibold text-muted-foreground">
+                              {detailTask.category.name}
+                            </span>
+                          )}
+                        </div>
+                        <h3 className="text-lg sm:text-xl font-heading font-bold text-foreground leading-snug">
+                          {detailTask.title}
+                        </h3>
+
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-border/40 text-xs text-muted-foreground">
+                          <div>
+                            <span className="block text-[10px] uppercase font-semibold text-muted-foreground">Created</span>
+                            <span className="font-mono text-foreground font-medium">{detailTask.created_at ? new Date(detailTask.created_at).toLocaleDateString() : '—'}</span>
+                          </div>
+                          <div>
+                            <span className="block text-[10px] uppercase font-semibold text-muted-foreground">Published</span>
+                            <span className="font-mono text-foreground font-medium">{detailTask.published_at ? new Date(detailTask.published_at).toLocaleDateString() : 'Draft'}</span>
+                          </div>
+                          <div>
+                            <span className="block text-[10px] uppercase font-semibold text-muted-foreground">Expires</span>
+                            <span className="font-mono text-foreground font-medium">{detailTask.expires_at ? new Date(detailTask.expires_at).toLocaleDateString() : 'No expiry'}</span>
+                          </div>
+                          <div>
+                            <span className="block text-[10px] uppercase font-semibold text-muted-foreground">Created By</span>
+                            <span className="font-medium text-foreground truncate block">{detailTask.creator?.name ?? 'Admin'}</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Telemetry Grid */}
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                        <div className="bg-muted/30 rounded-2xl p-4 border border-border/40 space-y-1">
+                          <span className="text-[10px] font-semibold text-muted-foreground uppercase block">Reward Per Task</span>
+                          <div className="text-lg font-bold font-mono text-emerald-600 dark:text-emerald-400">
+                            {detailTask.reward.formatted}
+                          </div>
+                        </div>
+
+                        <div className="bg-muted/30 rounded-2xl p-4 border border-border/40 space-y-1">
+                          <span className="text-[10px] font-semibold text-muted-foreground uppercase block">Total Budget</span>
+                          <div className="text-lg font-bold font-mono text-foreground">
+                            ₦{((detailTask.reward.kobo * detailTask.total_slots) / 100).toLocaleString()}
+                          </div>
+                        </div>
+
+                        <div className="bg-muted/30 rounded-2xl p-4 border border-border/40 space-y-1 col-span-2 sm:col-span-1">
+                          <span className="text-[10px] font-semibold text-muted-foreground uppercase block">Max / Earner</span>
+                          <div className="text-lg font-bold font-mono text-foreground">
+                            {detailTask.max_per_worker} slot
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Progress Bar & Slots */}
+                      <div className="bg-card rounded-2xl p-5 border border-border/40 space-y-3 shadow-xs">
+                        <div className="flex items-center justify-between text-xs sm:text-sm font-semibold">
+                          <span className="text-foreground">Slot Completion Progress</span>
+                          <span className="font-mono text-primary font-bold">
+                            {detailTask.slots_taken} of {detailTask.total_slots} slots taken ({detailTask.total_slots > 0 ? Math.round((detailTask.slots_taken / detailTask.total_slots) * 100) : 0}%)
+                          </span>
+                        </div>
+                        <div className="h-2.5 w-full bg-muted rounded-full overflow-hidden">
+                          <div
+                            className="h-full bg-primary rounded-full transition-all duration-500"
+                            style={{ width: `${Math.min(100, detailTask.total_slots > 0 ? (detailTask.slots_taken / detailTask.total_slots) * 100 : 0)}%` }}
+                          />
+                        </div>
+                        <div className="flex items-center justify-between text-xs text-muted-foreground">
+                          <span>{detailTask.slots_remaining} open slots remaining</span>
+                          <span>Max {detailTask.max_per_worker} completion(s) per earner</span>
+                        </div>
+                      </div>
+
+                      {/* Target Link */}
+                      {detailTask.target_url && (
+                        <div className="bg-muted/30 rounded-2xl p-4 border border-border/40 flex items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <span className="text-[10px] font-semibold text-muted-foreground uppercase block">Target Destination URL</span>
+                            <a
+                              href={detailTask.target_url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="text-xs font-mono text-primary hover:underline truncate block mt-0.5"
+                            >
+                              {detailTask.target_url}
+                            </a>
+                          </div>
+                          <a
+                            href={detailTask.target_url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="bg-primary/10 hover:bg-primary/20 text-primary text-xs font-bold px-3 py-2 rounded-xl transition-colors shrink-0 flex items-center gap-1.5"
+                          >
+                            <ExternalLink className="size-3.5" /> Open Link
+                          </a>
+                        </div>
+                      )}
+
+                      {/* Instructions */}
+                      <div className="bg-card rounded-2xl p-5 border border-border/40 space-y-2 shadow-xs">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider block">Instructions for Earners</span>
+                          <button
+                            onClick={() => {
+                              navigator.clipboard.writeText(detailTask.instructions);
+                              setCopiedInstructions(true);
+                              setTimeout(() => setCopiedInstructions(false), 2000);
+                            }}
+                            className="text-xs font-bold text-muted-foreground hover:text-foreground flex items-center gap-1 cursor-pointer bg-muted/50 px-2.5 py-1 rounded-lg"
+                          >
+                            {copiedInstructions ? <Check className="size-3 text-emerald-500" /> : <Copy className="size-3" />}
+                            {copiedInstructions ? 'Copied' : 'Copy'}
+                          </button>
+                        </div>
+                        <p className="text-sm text-foreground whitespace-pre-line leading-relaxed bg-muted/20 p-3.5 rounded-xl border border-border/30">
+                          {detailTask.instructions}
+                        </p>
+                      </div>
+
+                      {/* Administrative Action Controls */}
+                      <div className="bg-card rounded-2xl p-5 border border-border/40 space-y-3 shadow-xs">
+                        <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider block">Campaign Controls</span>
+                        <div className="flex flex-wrap gap-2">
+                          {detailTask.status === 'DRAFT' || detailTask.status === 'SCHEDULED' ? (
+                            <button
+                              onClick={() => void handlePublishTask(detailTask)}
+                              disabled={actionBusyUuid === detailTask.uuid}
+                              className="bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 font-bold rounded-xl text-xs px-3.5 py-2 border border-emerald-500/20 transition-all cursor-pointer flex items-center gap-1.5 disabled:opacity-40"
+                            >
+                              {actionBusyUuid === detailTask.uuid ? <Loader2 className="size-3.5 animate-spin" /> : <Play className="size-3.5" />}
+                              Publish Task
+                            </button>
+                          ) : detailTask.status === 'LIVE' ? (
+                            <button
+                              onClick={() => void handleTogglePause(detailTask)}
+                              disabled={actionBusyUuid === detailTask.uuid}
+                              className="bg-amber-500/10 hover:bg-amber-500/20 text-amber-600 dark:text-amber-400 font-bold rounded-xl text-xs px-3.5 py-2 border border-amber-500/20 transition-all cursor-pointer flex items-center gap-1.5 disabled:opacity-40"
+                            >
+                              {actionBusyUuid === detailTask.uuid ? <Loader2 className="size-3.5 animate-spin" /> : <Pause className="size-3.5" />}
+                              Pause Campaign
+                            </button>
+                          ) : detailTask.status === 'PAUSED' ? (
+                            <button
+                              onClick={() => void handleTogglePause(detailTask)}
+                              disabled={actionBusyUuid === detailTask.uuid}
+                              className="bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 font-bold rounded-xl text-xs px-3.5 py-2 border border-emerald-500/20 transition-all cursor-pointer flex items-center gap-1.5 disabled:opacity-40"
+                            >
+                              {actionBusyUuid === detailTask.uuid ? <Loader2 className="size-3.5 animate-spin" /> : <Play className="size-3.5" />}
+                              Resume Campaign
+                            </button>
+                          ) : null}
+
+                          <button
+                            onClick={() => openFieldModal(detailTask, 'extend')}
+                            className="bg-muted hover:bg-muted/80 text-foreground font-bold rounded-xl text-xs px-3.5 py-2 transition-all cursor-pointer flex items-center gap-1.5"
+                          >
+                            <CalendarClock className="size-3.5" /> Extend Expiry
+                          </button>
+
+                          <button
+                            onClick={() => openFieldModal(detailTask, 'raise')}
+                            className="bg-muted hover:bg-muted/80 text-foreground font-bold rounded-xl text-xs px-3.5 py-2 transition-all cursor-pointer flex items-center gap-1.5"
+                          >
+                            <Users className="size-3.5" /> Raise Slots
+                          </button>
+
+                          {detailTask.status !== 'CANCELLED' && detailTask.status !== 'COMPLETED' && (
+                            <button
+                              onClick={() => void handleCancelTask(detailTask)}
+                              disabled={actionBusyUuid === detailTask.uuid}
+                              className="bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 font-bold rounded-xl text-xs px-3.5 py-2 border border-rose-500/20 transition-all cursor-pointer disabled:opacity-40 flex items-center gap-1.5"
+                            >
+                              <XCircle className="size-3.5" /> Cancel Task
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </>
+                  ) : null}
+                </div>
+              </motion.div>
+            </div>
           </div>
         )}
       </AnimatePresence>

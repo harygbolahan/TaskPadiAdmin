@@ -6,6 +6,10 @@ import {
   ShieldAlert,
   ChevronLeft,
   ChevronRight,
+  Layers,
+  BookOpen,
+  ArrowUpRight,
+  ArrowDownLeft
 } from 'lucide-react';
 import { ApiError } from '../lib/apiClient';
 import { workerApi } from '../lib/api/worker';
@@ -18,10 +22,10 @@ function errorMessage(err: unknown): string {
 }
 
 const TYPE_LABEL: Record<LedgerAccountType, string> = {
-  WORKER_PENDING: 'Pending',
-  WORKER_AVAILABLE: 'Available',
-  WORKER_BONUS: 'Bonus',
-  SYSTEM: 'System',
+  WORKER_PENDING: 'Pending Escrow',
+  WORKER_AVAILABLE: 'Available Wallet',
+  WORKER_BONUS: 'Bonus Pool',
+  SYSTEM: 'System Ledger',
 };
 
 function formatKobo(kobo: number): string {
@@ -126,135 +130,252 @@ export default function WalletTransactions() {
   }
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-heading font-semibold tracking-tight">Ledger Explorer</h1>
-        <p className="text-sm text-muted-foreground">Browse chart-of-accounts entries and verify system-wide balance integrity.</p>
+    <div className="space-y-6 font-sans max-w-7xl mx-auto pb-12">
+      {/* Header Banner */}
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-heading font-bold tracking-tight text-foreground">Platform Ledger & Double-Entry Explorer</h1>
+          <p className="text-sm text-muted-foreground mt-0.5">
+            Audit system-wide double-entry accounts, verify ledger reconciliation health, and inspect audit trail entries in real time.
+          </p>
+        </div>
       </div>
 
+      {/* Reconciliation Status Banner */}
       {reconciliationError ? (
-        <div className="text-sm text-rose-500 font-semibold">{reconciliationError}</div>
+        <div className="bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 p-4 rounded-2xl text-sm font-semibold border border-rose-200">
+          {reconciliationError}
+        </div>
       ) : reconciliation && (
-        <div className={`rounded-2xl p-4 shadow-sm flex items-center gap-2.5 text-sm font-semibold ${reconciliation.balanced ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/20 dark:text-emerald-400' : 'bg-rose-50 text-rose-700 dark:bg-rose-950/20 dark:text-rose-400'}`}>
-          {reconciliation.balanced ? <ShieldCheck className="size-4.5" /> : <ShieldAlert className="size-4.5" />}
-          {reconciliation.balanced ? 'Ledger is balanced — no drift detected.' : `Ledger drift detected across ${reconciliation.drift.length} account(s).`}
+        <div
+          className={`rounded-2xl p-4 shadow-sm flex items-center justify-between gap-3 text-xs sm:text-sm font-semibold border ${
+            reconciliation.balanced
+              ? 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-400 border-emerald-200/50'
+              : 'bg-rose-50 text-rose-800 dark:bg-rose-950/30 dark:text-rose-400 border-rose-200/50'
+          }`}
+        >
+          <div className="flex items-center gap-2.5">
+            {reconciliation.balanced ? (
+              <div className="p-1.5 rounded-xl bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 shrink-0">
+                <ShieldCheck className="size-5" />
+              </div>
+            ) : (
+              <div className="p-1.5 rounded-xl bg-rose-500/20 text-rose-600 dark:text-rose-400 shrink-0">
+                <ShieldAlert className="size-5" />
+              </div>
+            )}
+            <div>
+              <span className="font-bold text-sm block">
+                {reconciliation.balanced ? 'System Ledger Balanced' : 'Ledger Drift Warning'}
+              </span>
+              <span className="text-xs font-normal opacity-90 block">
+                {reconciliation.balanced
+                  ? 'Double-entry accounting integrity verified across all earner wallets and system escrow accounts.'
+                  : `Unbalanced ledger drift detected across ${reconciliation.drift.length} account(s). Audit required.`}
+              </span>
+            </div>
+          </div>
+
+          <span className="text-xs font-mono font-bold uppercase tracking-wider px-3 py-1 rounded-full bg-card shadow-xs shrink-0">
+            {reconciliation.balanced ? 'Verified' : 'Drift Alert'}
+          </span>
         </div>
       )}
 
+      {/* Main 2-Column Section */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Accounts browser */}
-        <div className="lg:col-span-5 bg-card rounded-2xl shadow-sm overflow-hidden flex flex-col h-130">
-          <div className="p-4 bg-muted/20 space-y-3">
+        {/* Accounts Browser Column (Col 5) */}
+        <div className="lg:col-span-5 bg-card rounded-2xl shadow-sm border border-border/40 overflow-hidden flex flex-col h-[540px]">
+          <div className="p-4 bg-muted/20 border-b border-border/30 space-y-3">
             <div className="relative">
-              <Search className="absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
+              <Search className="absolute left-3.5 top-3 size-4 text-muted-foreground" />
               <input
                 type="text"
-                placeholder="Search by worker name..."
+                placeholder="Search by worker name or code..."
                 value={searchTerm}
                 onChange={(e) => { setSearchTerm(e.target.value); setAccountsPage(1); }}
-                className="w-full pl-8 pr-3 py-2 border-none rounded-xl text-sm bg-muted/40 focus:outline-none focus:ring-2 focus:ring-primary/45 text-foreground"
+                className="w-full pl-10 pr-3 py-2.5 border-none rounded-xl text-sm bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 shadow-xs"
               />
             </div>
+
             {debouncedSearch.trim() && (
               <span className="text-xs text-muted-foreground font-medium block">
-                {matchedWorkerName ? `Filtering to accounts for: ${matchedWorkerName}` : 'No matching worker found.'}
+                {matchedWorkerName ? `Filtering accounts for: ${matchedWorkerName}` : 'No matching worker found.'}
               </span>
             )}
+
             <select
               value={typeFilter}
               onChange={(e) => { setTypeFilter(e.target.value as LedgerAccountType | 'ALL'); setAccountsPage(1); }}
-              className="w-full text-sm border-none rounded-xl px-2.5 py-2 bg-muted/40 font-medium focus:outline-none focus:ring-2 focus:ring-primary/45 text-foreground"
+              className="w-full text-xs sm:text-sm border-none rounded-xl px-3 py-2.5 bg-card font-medium focus:outline-none focus:ring-2 focus:ring-primary/45 text-foreground cursor-pointer shadow-xs"
             >
               <option value="ALL">All Account Types</option>
-              <option value="WORKER_AVAILABLE">Available</option>
-              <option value="WORKER_PENDING">Pending</option>
-              <option value="WORKER_BONUS">Bonus</option>
-              <option value="SYSTEM">System</option>
+              <option value="WORKER_AVAILABLE">Available Wallet</option>
+              <option value="WORKER_PENDING">Pending Escrow</option>
+              <option value="WORKER_BONUS">Bonus Pool</option>
+              <option value="SYSTEM">System Ledger</option>
             </select>
           </div>
 
-          {accountsError && <div className="px-4 py-2 text-sm text-rose-500 font-semibold">{accountsError}</div>}
+          {accountsError && <div className="p-4 text-xs font-bold text-rose-500 bg-rose-50">{accountsError}</div>}
 
-          <div className="flex-1 overflow-y-auto divide-y divide-border text-sm">
+          <div className="flex-1 overflow-y-auto divide-y divide-border/20 text-xs sm:text-sm">
             {accountsLoading ? (
-              <div className="flex justify-center py-10"><Loader2 className="size-5 animate-spin text-primary" /></div>
-            ) : accounts.length === 0 ? (
-              <div className="p-6 text-center text-sm text-muted-foreground">No ledger accounts found.</div>
-            ) : accounts.map(account => (
-              <div
-                key={account.uuid}
-                onClick={() => selectAccount(account)}
-                className={`p-4 hover:bg-muted/10 transition-all cursor-pointer ${activeAccount?.uuid === account.uuid ? 'bg-primary/5' : ''}`}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold text-foreground">{account.owner?.full_name ?? account.code ?? 'System Account'}</span>
-                  <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-muted text-muted-foreground">{TYPE_LABEL[account.type]}</span>
-                </div>
-                <span className="text-sm text-muted-foreground font-mono block truncate">{account.uuid}</span>
+              <div className="flex flex-col items-center justify-center py-16 gap-2">
+                <Loader2 className="size-6 animate-spin text-primary" />
+                <span className="text-xs font-medium text-muted-foreground">Loading accounts...</span>
               </div>
-            ))}
+            ) : accounts.length === 0 ? (
+              <div className="p-8 text-center text-sm text-muted-foreground">No ledger accounts found matching filters.</div>
+            ) : (
+              accounts.map((account) => {
+                const isSelected = activeAccount?.uuid === account.uuid;
+                return (
+                  <div
+                    key={account.uuid}
+                    onClick={() => selectAccount(account)}
+                    className={`p-4 hover:bg-muted/30 transition-all cursor-pointer space-y-1 ${
+                      isSelected ? 'bg-primary/10 border-l-4 border-primary' : ''
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-heading font-bold text-sm text-foreground truncate">
+                        {account.owner?.full_name ?? account.code ?? 'System Account'}
+                      </span>
+                      <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-muted text-muted-foreground shrink-0 uppercase tracking-wider">
+                        {TYPE_LABEL[account.type]}
+                      </span>
+                    </div>
+                    <span className="text-xs text-muted-foreground font-mono block truncate">
+                      UUID: #{account.uuid.slice(0, 8)}
+                    </span>
+                  </div>
+                );
+              })
+            )}
           </div>
 
           {accountsPageInfo && accountsPageInfo.lastPage > 1 && (
-            <div className="p-3 bg-muted/10 flex items-center justify-between text-sm">
-              <button disabled={accountsPage === 1} onClick={() => setAccountsPage(p => p - 1)} className="p-1.5 rounded-lg hover:bg-muted disabled:opacity-40 cursor-pointer"><ChevronLeft className="size-4" /></button>
-              <span className="text-muted-foreground text-xs">Page {accountsPageInfo.currentPage} / {accountsPageInfo.lastPage}</span>
-              <button disabled={accountsPage === accountsPageInfo.lastPage} onClick={() => setAccountsPage(p => p + 1)} className="p-1.5 rounded-lg hover:bg-muted disabled:opacity-40 cursor-pointer"><ChevronRight className="size-4" /></button>
+            <div className="p-3 bg-muted/20 border-t border-border/30 flex items-center justify-between text-xs font-semibold">
+              <button
+                disabled={accountsPage === 1}
+                onClick={() => setAccountsPage((p) => p - 1)}
+                className="p-1.5 rounded-lg hover:bg-card disabled:opacity-40 cursor-pointer transition-all border-none bg-transparent"
+              >
+                <ChevronLeft className="size-4" />
+              </button>
+              <span className="text-muted-foreground font-mono">
+                Page {accountsPageInfo.currentPage} of {accountsPageInfo.lastPage}
+              </span>
+              <button
+                disabled={accountsPage === accountsPageInfo.lastPage}
+                onClick={() => setAccountsPage((p) => p + 1)}
+                className="p-1.5 rounded-lg hover:bg-card disabled:opacity-40 cursor-pointer transition-all border-none bg-transparent"
+              >
+                <ChevronRight className="size-4" />
+              </button>
             </div>
           )}
         </div>
 
-        {/* Entries */}
-        <div className="lg:col-span-7 bg-card rounded-2xl shadow-sm overflow-hidden flex flex-col h-130">
-          <div className="p-4 bg-muted/20">
-            <h3 className="font-heading font-semibold text-xs text-muted-foreground uppercase tracking-wider">
-              {activeAccount ? `Entries — ${activeAccount.owner?.full_name ?? activeAccount.code ?? activeAccount.uuid}` : 'Select an account to view its entries'}
+        {/* Entries Column (Col 7) */}
+        <div className="lg:col-span-7 bg-card rounded-2xl shadow-sm border border-border/40 overflow-hidden flex flex-col h-[540px]">
+          <div className="p-4 bg-muted/20 border-b border-border/30">
+            <h3 className="font-heading font-bold text-xs text-muted-foreground uppercase tracking-wider flex items-center gap-2">
+              <BookOpen className="size-4 text-primary" />
+              {activeAccount
+                ? `Entries — ${activeAccount.owner?.full_name ?? activeAccount.code ?? activeAccount.uuid.slice(0, 8)}`
+                : 'Select an account to inspect entries'}
             </h3>
           </div>
 
           {!activeAccount ? (
-            <div className="flex-1 flex items-center justify-center text-sm text-muted-foreground">Choose an account on the left.</div>
+            <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-3">
+              <Layers className="size-12 text-muted-foreground/30 mx-auto" />
+              <div className="text-base font-bold text-foreground">No Account Selected</div>
+              <p className="text-xs text-muted-foreground max-w-sm">
+                Select a ledger account from the left browser to view detailed double-entry transactions and balance audit trail.
+              </p>
+            </div>
           ) : entriesLoading ? (
-            <div className="flex-1 flex items-center justify-center"><Loader2 className="size-6 animate-spin text-primary" /></div>
+            <div className="flex-1 flex flex-col items-center justify-center gap-3">
+              <Loader2 className="size-8 animate-spin text-primary" />
+              <span className="text-sm font-medium text-muted-foreground">Loading entry audit trail...</span>
+            </div>
           ) : entriesError ? (
             <div className="p-6 text-sm text-rose-500 font-semibold">{entriesError}</div>
           ) : (
             <>
               <div className="flex-1 overflow-y-auto">
-                <table className="w-full text-left border-collapse">
+                <table className="w-full text-left border-collapse min-w-[500px]">
                   <thead>
-                    <tr className="bg-muted/40 text-xs font-semibold text-muted-foreground uppercase tracking-wider sticky top-0">
-                      <th className="p-3">Description</th>
-                      <th className="p-3 text-right">Amount</th>
-                      <th className="p-3 text-right">Balance After</th>
-                      <th className="p-3">Timestamp</th>
+                    <tr className="bg-muted/40 border-b border-border/30 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider sticky top-0 bg-card z-10">
+                      <th className="p-3.5">Description</th>
+                      <th className="p-3.5 text-right">Amount (₦)</th>
+                      <th className="p-3.5 text-right">Balance After</th>
+                      <th className="p-3.5 text-right">Timestamp</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-border text-sm">
+                  <tbody className="divide-y divide-border/20 text-xs sm:text-sm">
                     {entries.length === 0 ? (
-                      <tr><td colSpan={4} className="p-8 text-center text-sm text-muted-foreground">No entries recorded for this account.</td></tr>
-                    ) : entries.map(entry => (
-                      <tr key={entry.uuid} className="hover:bg-muted/10 transition-all">
-                        <td className="p-3">
-                          <span className="font-semibold text-foreground block">{entry.transaction.description ?? entry.transaction.type}</span>
-                          <span className="text-xs text-muted-foreground">{entry.transaction.type}</span>
+                      <tr>
+                        <td colSpan={4} className="p-12 text-center text-muted-foreground">
+                          No transaction entries recorded for this account.
                         </td>
-                        <td className={`p-3 text-right font-mono font-semibold ${entry.amount_kobo >= 0 ? 'text-emerald-500' : 'text-rose-500'}`}>
-                          {entry.amount_kobo >= 0 ? '+' : ''}{formatKobo(entry.amount_kobo)}
-                        </td>
-                        <td className="p-3 text-right font-mono text-muted-foreground">{entry.balance_after_kobo !== null ? formatKobo(entry.balance_after_kobo) : '—'}</td>
-                        <td className="p-3 text-muted-foreground">{entry.created_at ? new Date(entry.created_at).toLocaleString() : '—'}</td>
                       </tr>
-                    ))}
+                    ) : (
+                      entries.map((entry) => (
+                        <tr key={entry.uuid} className="hover:bg-muted/30 transition-all">
+                          <td className="p-3.5">
+                            <span className="font-semibold text-foreground block leading-snug">
+                              {entry.transaction.description ?? entry.transaction.type}
+                            </span>
+                            <span className="text-[11px] text-muted-foreground font-mono block">
+                              Type: {entry.transaction.type}
+                            </span>
+                          </td>
+                          <td className="p-3.5 text-right font-mono font-bold">
+                            <span
+                              className={`inline-flex items-center gap-0.5 ${
+                                entry.amount_kobo >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
+                              }`}
+                            >
+                              {entry.amount_kobo >= 0 ? <ArrowUpRight className="size-3.5" /> : <ArrowDownLeft className="size-3.5" />}
+                              {entry.amount_kobo >= 0 ? '+' : ''}{formatKobo(entry.amount_kobo)}
+                            </span>
+                          </td>
+                          <td className="p-3.5 text-right font-mono font-semibold text-muted-foreground">
+                            {entry.balance_after_kobo !== null ? formatKobo(entry.balance_after_kobo) : '—'}
+                          </td>
+                          <td className="p-3.5 text-right font-mono text-xs text-muted-foreground whitespace-nowrap">
+                            {entry.created_at ? new Date(entry.created_at).toLocaleString() : '—'}
+                          </td>
+                        </tr>
+                      ))
+                    )}
                   </tbody>
                 </table>
               </div>
 
               {entriesPageInfo && entriesPageInfo.lastPage > 1 && (
-                <div className="p-3 bg-muted/10 flex items-center justify-between text-sm">
-                  <button disabled={entriesPage === 1} onClick={() => setEntriesPage(p => p - 1)} className="p-1.5 rounded-lg hover:bg-muted disabled:opacity-40 cursor-pointer"><ChevronLeft className="size-4" /></button>
-                  <span className="text-muted-foreground text-xs">Page {entriesPageInfo.currentPage} / {entriesPageInfo.lastPage}</span>
-                  <button disabled={entriesPage === entriesPageInfo.lastPage} onClick={() => setEntriesPage(p => p + 1)} className="p-1.5 rounded-lg hover:bg-muted disabled:opacity-40 cursor-pointer"><ChevronRight className="size-4" /></button>
+                <div className="p-3 bg-muted/20 border-t border-border/30 flex items-center justify-between text-xs font-semibold">
+                  <button
+                    disabled={entriesPage === 1}
+                    onClick={() => setEntriesPage((p) => p - 1)}
+                    className="p-1.5 rounded-lg hover:bg-card disabled:opacity-40 cursor-pointer transition-all border-none bg-transparent"
+                  >
+                    <ChevronLeft className="size-4" />
+                  </button>
+                  <span className="text-muted-foreground font-mono">
+                    Page {entriesPageInfo.currentPage} of {entriesPageInfo.lastPage}
+                  </span>
+                  <button
+                    disabled={entriesPage === entriesPageInfo.lastPage}
+                    onClick={() => setEntriesPage((p) => p + 1)}
+                    className="p-1.5 rounded-lg hover:bg-card disabled:opacity-40 cursor-pointer transition-all border-none bg-transparent"
+                  >
+                    <ChevronRight className="size-4" />
+                  </button>
                 </div>
               )}
             </>

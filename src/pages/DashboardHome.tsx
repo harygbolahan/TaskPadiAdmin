@@ -75,8 +75,8 @@ export default function DashboardHome({ setActiveTab }: DashboardHomeProps) {
           .map((w: WorkerListItem) => ({
             key: `worker-${w.uuid}`,
             kind: 'worker',
-            title: `${w.full_name} joined`,
-            subtitle: `Level ${w.level} · ${w.tasks_completed_count} tasks completed`,
+            title: `${w.full_name} registered as a worker`,
+            subtitle: `Level ${w.level} · ${w.tasks_completed_count} completed tasks so far`,
             timestamp: w.created_at as string,
           }));
 
@@ -85,7 +85,7 @@ export default function DashboardHome({ setActiveTab }: DashboardHomeProps) {
           .map((t: TaskListItem) => ({
             key: `task-${t.uuid}`,
             kind: 'task',
-            title: `Task created: ${t.title}`,
+            title: `New task posted: ${t.title}`,
             subtitle: `${t.status} · ${t.slots_taken}/${t.total_slots} slots filled`,
             timestamp: t.created_at as string,
           }));
@@ -95,7 +95,7 @@ export default function DashboardHome({ setActiveTab }: DashboardHomeProps) {
           .map((w: WithdrawalListItem) => ({
             key: `withdrawal-${w.uuid}`,
             kind: 'withdrawal',
-            title: `Withdrawal requested: ${w.amount.formatted}`,
+            title: `Payout requested: ${w.amount.formatted}`,
             subtitle: `${w.worker?.full_name ?? 'Unknown worker'} · ${w.status}`,
             timestamp: w.created_at as string,
           }));
@@ -107,7 +107,7 @@ export default function DashboardHome({ setActiveTab }: DashboardHomeProps) {
         setActivity(merged);
         setLastUpdated(new Date());
       } catch {
-        if (!cancelled) setWidgetsError('Could not load dashboard data. Retrying shortly.');
+        if (!cancelled) setWidgetsError('Could not fetch dashboard metrics. Retrying shortly.');
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -155,6 +155,15 @@ export default function DashboardHome({ setActiveTab }: DashboardHomeProps) {
 
   const queueDepthEntries = Object.entries(widgets?.system_health.queue_depths ?? {});
 
+  const queueFriendlyNames: Record<string, string> = {
+    withdrawals: 'Payout Transfers',
+    payouts: 'Bank Payouts',
+    notifications: 'Push & SMS Alerts',
+    submissions: 'Task Verifications',
+    default: 'General Tasks',
+    webhooks: 'External Webhooks',
+  };
+
   const widgetCards: {
     key: string;
     label: string;
@@ -166,69 +175,69 @@ export default function DashboardHome({ setActiveTab }: DashboardHomeProps) {
   }[] = widgets ? [
     {
       key: 'review_queue',
-      label: 'Review Queue',
+      label: 'Task Approvals',
       icon: ListChecks,
       accent: 'purple',
       value: `${widgets.review_queue.pending_count} pending`,
-      detail: `Oldest: ${ageFromSeconds(widgets.review_queue.oldest_age_seconds)} · ${widgets.review_queue.sla_breaches} SLA breaches`,
+      detail: `Oldest: ${ageFromSeconds(widgets.review_queue.oldest_age_seconds)} ago · ${widgets.review_queue.sla_breaches} overdue reviews`,
       onClick: () => setActiveTab('Task Submissions'),
     },
     {
       key: 'withdrawal_queue',
-      label: 'Withdrawal Queue',
+      label: 'Payout Requests',
       icon: Wallet,
       accent: 'amber',
-      value: `${widgets.withdrawal_queue.pending_count} pending`,
-      detail: `Held: ${widgets.withdrawal_queue.total_held.formatted}`,
+      value: `${widgets.withdrawal_queue.pending_count} awaiting payout`,
+      detail: `Total held: ${widgets.withdrawal_queue.total_held.formatted}`,
       onClick: () => setActiveTab('Withdrawals'),
     },
     {
       key: 'workers_today',
-      label: 'Workers Today',
+      label: "Today's Worker Signups",
       icon: Users,
       accent: 'emerald',
-      value: `${widgets.workers_today.signups} signups`,
-      detail: `${widgets.workers_today.dau} active · ${widgets.workers_today.verified_bank_conversions} bank-verified`,
+      value: `${widgets.workers_today.signups} new workers`,
+      detail: `${widgets.workers_today.dau} active today · ${widgets.workers_today.verified_bank_conversions} bank-verified`,
       onClick: () => setActiveTab('Workers'),
     },
     {
       key: 'tasks_live',
-      label: 'Tasks Live',
+      label: 'Live Running Tasks',
       icon: Activity,
       accent: 'blue',
-      value: `${widgets.tasks_live.live_count} live`,
-      detail: `${widgets.tasks_live.open_slots} open slots · ${widgets.tasks_live.fill_rate}% fill rate`,
+      value: `${widgets.tasks_live.live_count} active`,
+      detail: `${widgets.tasks_live.open_slots} open slots remaining · ${widgets.tasks_live.fill_rate}% filled`,
       onClick: () => setActiveTab('Tasks'),
     },
     {
       key: 'payout_health',
-      label: 'Payout Health',
+      label: 'Payout Delivery Status',
       icon: ShieldAlert,
       accent: 'rose',
-      value: `${widgets.payout_health.failed_today} failed today`,
-      detail: `${widgets.payout_health.sent_over_threshold} stalled sends`,
+      value: `${widgets.payout_health.failed_today} failed payouts today`,
+      detail: `${widgets.payout_health.sent_over_threshold} delayed bank payouts`,
       onClick: () => setActiveTab('Withdrawals'),
     },
     {
       key: 'risk_alerts',
-      label: 'Risk Alerts',
+      label: 'Security & Risk Flags',
       icon: AlertCircle,
       accent: 'rose',
-      value: `${widgets.risk_alerts.new_high_or_critical_24h}`,
-      detail: 'High/critical events, last 24h',
+      value: `${widgets.risk_alerts.new_high_or_critical_24h} high-risk alerts`,
+      detail: 'Flagged suspicious activity in last 24h',
       onClick: () => setActiveTab('Workers'),
     },
     {
       key: 'system_health',
-      label: 'System Health',
+      label: 'System & Queue Health',
       icon: Server,
       accent: 'indigo',
-      value: `${widgets.system_health.failed_jobs} failed jobs`,
-      detail: `${widgets.system_health.webhook_backlog} webhooks queued`,
+      value: `${widgets.system_health.failed_jobs} failed system jobs`,
+      detail: `${widgets.system_health.webhook_backlog} background tasks processing`,
     },
     {
       key: 'earnings_today',
-      label: 'Earnings Today',
+      label: "Today's Worker Earnings",
       icon: DollarSign,
       accent: 'amber',
       value: widgets.earnings_flow.approved_today.formatted,
@@ -250,34 +259,44 @@ export default function DashboardHome({ setActiveTab }: DashboardHomeProps) {
       variants={containerVariants}
       initial="hidden"
       animate="visible"
-      className="space-y-6"
+      className="space-y-4 sm:space-y-6"
     >
-      {/* Header */}
-      <motion.div variants={itemVariants} className="flex items-center justify-between">
-        <div className="text-sm text-muted-foreground">
-          {lastUpdated ? `Updated ${timeAgo(lastUpdated.toISOString())}` : loading ? 'Loading live data…' : ''}
+      {/* Welcome Header */}
+      <motion.div variants={itemVariants} className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 bg-card rounded-xl sm:rounded-2xl p-4 sm:p-5 shadow-sm border border-border/60">
+        <div>
+          <h1 className="text-lg sm:text-2xl font-bold tracking-tight font-heading text-foreground">
+            Welcome back 👋
+          </h1>
+          <p className="text-xs sm:text-sm text-muted-foreground mt-0.5 sm:mt-1">
+            Here is a live overview of TaskFarm operations, worker activity, and payouts today.
+          </p>
         </div>
-        <button
-          onClick={() => setRefreshKey(k => k + 1)}
-          className="flex items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground bg-card rounded-lg px-3 py-1.5 shadow-xs transition-colors"
-        >
-          <RefreshCw className={`size-3.5 ${loading ? 'animate-spin' : ''}`} />
-          Refresh
-        </button>
+        <div className="flex items-center gap-2.5 sm:gap-3 shrink-0 self-start sm:self-auto">
+          <div className="text-[11px] sm:text-xs font-mono text-muted-foreground bg-muted/50 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-lg border border-border/50">
+            {lastUpdated ? `Updated ${timeAgo(lastUpdated.toISOString())}` : loading ? 'Fetching live data…' : 'Live'}
+          </div>
+          <button
+            onClick={() => setRefreshKey(k => k + 1)}
+            className="flex items-center gap-1.5 text-xs sm:text-sm font-medium text-muted-foreground hover:text-foreground bg-muted/60 hover:bg-muted rounded-lg px-2.5 sm:px-3.5 py-1 sm:py-1.5 transition-colors cursor-pointer"
+          >
+            <RefreshCw className={`size-3.5 ${loading ? 'animate-spin' : ''}`} />
+            Refresh
+          </button>
+        </div>
       </motion.div>
 
       {widgetsError && (
-        <motion.div variants={itemVariants} className="bg-rose-500/10 text-rose-600 text-sm rounded-xl px-4 py-3">
+        <motion.div variants={itemVariants} className="bg-rose-500/10 text-rose-600 text-xs sm:text-sm rounded-xl px-3.5 py-2.5 sm:px-4 sm:py-3">
           {widgetsError}
         </motion.div>
       )}
 
-      {/* Grid: 8 Real Widget Tiles */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
+      {/* Grid: 8 Real Widget Tiles - 2 columns on mobile, 4 on desktop */}
+      <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 md:gap-5">
         {(widgetCards.length > 0 ? widgetCards : Array.from({ length: 8 })).map((card, idx) => {
           if (!card || typeof card !== 'object' || !('key' in card)) {
             return (
-              <div key={idx} className="bg-card rounded-2xl p-6 shadow-sm h-38 animate-pulse" />
+              <div key={idx} className="bg-card rounded-xl sm:rounded-2xl p-3.5 sm:p-5 shadow-sm h-28 sm:h-38 animate-pulse" />
             );
           }
           const typedCard = card as typeof widgetCards[number];
@@ -288,19 +307,19 @@ export default function DashboardHome({ setActiveTab }: DashboardHomeProps) {
               key={typedCard.key}
               variants={itemVariants}
               onClick={typedCard.onClick}
-              whileHover={typedCard.onClick ? { y: -4 } : undefined}
+              whileHover={typedCard.onClick ? { y: -3 } : undefined}
               transition={{ type: "spring", stiffness: 400, damping: 25 }}
-              className={`text-left bg-card rounded-2xl p-6 shadow-sm flex flex-col justify-between transition-colors duration-200 ${typedCard.onClick ? 'cursor-pointer' : ''}`}
+              className={`text-left bg-card rounded-xl sm:rounded-2xl p-3.5 sm:p-5 md:p-6 shadow-sm flex flex-col justify-between border border-border/40 transition-all duration-200 ${typedCard.onClick ? 'cursor-pointer hover:border-primary/40' : ''}`}
             >
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">{typedCard.label}</span>
-                <div className={`p-2.5 rounded-xl shrink-0 ${accentClasses[typedCard.accent]}`}>
-                  <Icon className="size-4.5" />
+              <div className="flex items-center justify-between gap-1.5">
+                <span className="text-[10px] sm:text-xs font-semibold text-muted-foreground uppercase tracking-wider truncate">{typedCard.label}</span>
+                <div className={`p-1.5 sm:p-2.5 rounded-lg sm:rounded-xl shrink-0 ${accentClasses[typedCard.accent]}`}>
+                  <Icon className="size-3.5 sm:size-4.5" />
                 </div>
               </div>
-              <div className="mt-4">
-                <span className="text-2xl font-bold tracking-tight font-heading">{typedCard.value}</span>
-                <p className="text-sm text-muted-foreground mt-2">{typedCard.detail}</p>
+              <div className="mt-2.5 sm:mt-4">
+                <span className="text-base sm:text-xl lg:text-2xl font-bold tracking-tight font-heading block truncate">{typedCard.value}</span>
+                <p className="text-[11px] sm:text-sm text-muted-foreground mt-0.5 sm:mt-2 truncate">{typedCard.detail}</p>
               </div>
             </Wrapper>
           );
@@ -308,103 +327,103 @@ export default function DashboardHome({ setActiveTab }: DashboardHomeProps) {
       </div>
 
       {/* Earnings sparkline + System queue depths */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <motion.div variants={itemVariants} className="bg-card rounded-2xl p-6 shadow-sm space-y-4">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
+        <motion.div variants={itemVariants} className="bg-card rounded-xl sm:rounded-2xl p-4 sm:p-6 shadow-sm space-y-3 sm:space-y-4 border border-border/40">
           <div className="flex items-center justify-between">
             <div>
-              <h3 className="font-heading font-semibold text-base">Approved Rewards, Last 7 Days</h3>
-              <p className="text-sm text-muted-foreground mt-0.5">Daily approved task-reward volume</p>
+              <h3 className="font-heading font-semibold text-sm sm:text-base">Approved Worker Rewards (Last 7 Days)</h3>
+              <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">Daily total rewards approved for completed tasks across the platform</p>
             </div>
           </div>
           {sparklineData.length > 0 ? (
             <TrendChart id="earnings" data={sparklineData} labels={sparklineLabels} strokeColor="#f59e0b" fillColor="rgba(245, 158, 11, 0.08)" isCurrency />
           ) : (
-            <div className="h-45 flex items-center justify-center text-sm text-muted-foreground">Loading…</div>
+            <div className="h-45 flex items-center justify-center text-xs sm:text-sm text-muted-foreground">Loading chart…</div>
           )}
         </motion.div>
 
-        <motion.div variants={itemVariants} className="bg-card rounded-2xl p-6 shadow-sm flex flex-col justify-between">
-          <div className="space-y-4">
-            <h3 className="font-heading font-semibold text-base">Queue Depths</h3>
+        <motion.div variants={itemVariants} className="bg-card rounded-xl sm:rounded-2xl p-4 sm:p-6 shadow-sm flex flex-col justify-between border border-border/40">
+          <div className="space-y-3 sm:space-y-4">
+            <h3 className="font-heading font-semibold text-sm sm:text-base">Background Job Queues</h3>
             {queueDepthEntries.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No queued jobs.</p>
+              <p className="text-xs sm:text-sm text-muted-foreground">No background jobs in queue right now.</p>
             ) : (
-              <div className="grid grid-cols-2 gap-3 text-xs">
+              <div className="grid grid-cols-2 gap-2.5 sm:gap-3 text-xs">
                 {queueDepthEntries.map(([queue, count]) => (
-                  <div key={queue} className="bg-muted/40 rounded-xl p-3.5 space-y-1">
-                    <span className="text-muted-foreground">{queue}</span>
-                    <div className="text-base font-bold font-mono">{count}</div>
+                  <div key={queue} className="bg-muted/40 rounded-lg sm:rounded-xl p-2.5 sm:p-3.5 space-y-0.5 sm:space-y-1">
+                    <span className="text-muted-foreground text-[11px] sm:text-xs truncate block">{queueFriendlyNames[queue] ?? queue}</span>
+                    <div className="text-sm sm:text-base font-bold font-mono">{count}</div>
                   </div>
                 ))}
               </div>
             )}
           </div>
-          <div className="border-t border-border/70 mt-5 pt-4 flex items-center justify-between text-sm text-muted-foreground">
-            <span>Failed jobs: <strong className="text-foreground font-mono">{widgets?.system_health.failed_jobs ?? '—'}</strong></span>
-            <span>Webhook backlog: <strong className="text-foreground font-mono">{widgets?.system_health.webhook_backlog ?? '—'}</strong></span>
+          <div className="border-t border-border/70 mt-4 sm:mt-5 pt-3 sm:pt-4 flex items-center justify-between text-xs sm:text-sm text-muted-foreground">
+            <span>Failed system jobs: <strong className="text-foreground font-mono">{widgets?.system_health.failed_jobs ?? '0'}</strong></span>
+            <span>Pending background tasks: <strong className="text-foreground font-mono">{widgets?.system_health.webhook_backlog ?? '0'}</strong></span>
           </div>
         </motion.div>
       </div>
 
       {/* Recent Activity + Top Workers */}
-      <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
-        <motion.div variants={itemVariants} className="lg:col-span-3 bg-card rounded-2xl p-6 shadow-sm">
+      <div className="grid grid-cols-1 lg:grid-cols-5 gap-4 sm:gap-6">
+        <motion.div variants={itemVariants} className="lg:col-span-3 bg-card rounded-xl sm:rounded-2xl p-4 sm:p-6 shadow-sm border border-border/40">
           <div className="flex items-center justify-between mb-1">
             <div>
-              <h3 className="font-heading font-semibold text-base">Recent Activity</h3>
-              <p className="text-sm text-muted-foreground mt-0.5">Newest worker signups, tasks and withdrawals</p>
+              <h3 className="font-heading font-semibold text-sm sm:text-base">Live Platform Activity</h3>
+              <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">Real-time updates on worker registrations, new tasks, and payout requests</p>
             </div>
           </div>
 
-          <div className="divide-y divide-border/70 mt-3">
+          <div className="divide-y divide-border/70 mt-2 sm:mt-3">
             {activity.length === 0 && !loading && (
-              <div className="py-8 text-center text-sm text-muted-foreground">No recent activity.</div>
+              <div className="py-6 sm:py-8 text-center text-xs sm:text-sm text-muted-foreground">No platform activity recorded yet.</div>
             )}
             {activity.map(item => (
-              <div key={item.key} className="py-3.5 flex items-start gap-3">
-                <div className={`p-2 rounded-lg shrink-0 mt-0.5 ${
+              <div key={item.key} className="py-2.5 sm:py-3.5 flex items-start gap-2.5 sm:gap-3">
+                <div className={`p-1.5 sm:p-2 rounded-lg shrink-0 mt-0.5 ${
                   item.kind === 'worker' ? 'bg-emerald-500/10 text-emerald-500' :
                   item.kind === 'task' ? 'bg-blue-500/10 text-blue-500' :
                   'bg-amber-500/10 text-amber-500'
                 }`}>
-                  {item.kind === 'worker' ? <Users className="size-4" /> :
-                   item.kind === 'task' ? <CheckCircle className="size-4" /> :
-                   <Wallet className="size-4" />}
+                  {item.kind === 'worker' ? <Users className="size-3.5 sm:size-4" /> :
+                   item.kind === 'task' ? <CheckCircle className="size-3.5 sm:size-4" /> :
+                   <Wallet className="size-3.5 sm:size-4" />}
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-semibold text-foreground truncate">{item.title}</span>
-                    <span className="text-xs text-muted-foreground shrink-0 font-mono">{timeAgo(item.timestamp)}</span>
+                    <span className="text-xs sm:text-sm font-semibold text-foreground truncate">{item.title}</span>
+                    <span className="text-[10px] sm:text-xs text-muted-foreground shrink-0 font-mono">{timeAgo(item.timestamp)}</span>
                   </div>
-                  <p className="text-sm text-muted-foreground truncate mt-0.5">{item.subtitle}</p>
+                  <p className="text-xs sm:text-sm text-muted-foreground truncate mt-0.5">{item.subtitle}</p>
                 </div>
               </div>
             ))}
           </div>
         </motion.div>
 
-        <motion.div variants={itemVariants} className="lg:col-span-2 bg-card rounded-2xl p-6 shadow-sm">
+        <motion.div variants={itemVariants} className="lg:col-span-2 bg-card rounded-xl sm:rounded-2xl p-4 sm:p-6 shadow-sm border border-border/40">
           <div className="flex items-center justify-between mb-1">
             <div>
-              <h3 className="font-heading font-semibold text-base">Top Workers</h3>
-              <p className="text-sm text-muted-foreground mt-0.5">Ranked by tasks completed</p>
+              <h3 className="font-heading font-semibold text-sm sm:text-base">Top Performing Workers</h3>
+              <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">Ranked by total completed tasks and approval rate</p>
             </div>
             <button
               onClick={() => setActiveTab('Leaderboards')}
               className="text-primary hover:opacity-70 transition-opacity shrink-0"
-              title="View full leaderboard"
+              title="See full leaderboard"
             >
-              <Trophy className="size-4.5" />
+              <Trophy className="size-4 sm:size-4.5" />
             </button>
           </div>
 
-          <div className="divide-y divide-border/70 mt-3">
+          <div className="divide-y divide-border/70 mt-2 sm:mt-3">
             {topWorkers.length === 0 && !loading && (
-              <div className="py-8 text-center text-sm text-muted-foreground">No workers registered yet.</div>
+              <div className="py-6 sm:py-8 text-center text-xs sm:text-sm text-muted-foreground">No workers registered yet.</div>
             )}
             {topWorkers.map((worker, idx) => (
-              <div key={worker.uuid} className="py-3 flex items-center gap-3">
-                <span className={`size-6 rounded-full flex items-center justify-center text-xs font-bold font-mono shrink-0 ${
+              <div key={worker.uuid} className="py-2.5 sm:py-3 flex items-center gap-2.5 sm:gap-3">
+                <span className={`size-5 sm:size-6 rounded-full flex items-center justify-center text-[10px] sm:text-xs font-bold font-mono shrink-0 ${
                   idx === 0 ? 'bg-amber-400/20 text-amber-600' :
                   idx === 1 ? 'bg-slate-300/30 text-slate-500' :
                   idx === 2 ? 'bg-orange-400/20 text-orange-600' :
@@ -412,15 +431,15 @@ export default function DashboardHome({ setActiveTab }: DashboardHomeProps) {
                 }`}>
                   {idx + 1}
                 </span>
-                <div className="size-9 rounded-full bg-primary/10 text-primary font-bold flex items-center justify-center text-xs shrink-0 select-none">
+                <div className="size-7 sm:size-9 rounded-full bg-primary/10 text-primary font-bold flex items-center justify-center text-[10px] sm:text-xs shrink-0 select-none">
                   {worker.full_name.split(' ').map(n => n[0]).slice(0, 2).join('')}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <span className="text-sm font-semibold text-foreground block truncate">{worker.full_name}</span>
-                  <span className="text-xs text-muted-foreground">Level {worker.level} · {Math.round(worker.approval_rate)}% approval</span>
+                  <span className="text-xs sm:text-sm font-semibold text-foreground block truncate">{worker.full_name}</span>
+                  <span className="text-[11px] sm:text-xs text-muted-foreground">Level {worker.level} · {Math.round(worker.approval_rate)}% approval</span>
                 </div>
-                <span className="text-sm font-bold font-mono text-foreground shrink-0 flex items-center gap-1">
-                  <ArrowUpRight className="size-3.5 text-emerald-500" />
+                <span className="text-xs sm:text-sm font-bold font-mono text-foreground shrink-0 flex items-center gap-1">
+                  <ArrowUpRight className="size-3 sm:size-3.5 text-emerald-500" />
                   {worker.tasks_completed_count}
                 </span>
               </div>
@@ -429,9 +448,9 @@ export default function DashboardHome({ setActiveTab }: DashboardHomeProps) {
 
           <button
             onClick={() => setActiveTab('Leaderboards')}
-            className="w-full mt-3 text-sm text-primary hover:underline font-semibold flex items-center justify-center gap-1"
+            className="w-full mt-3 text-sm text-primary hover:underline font-semibold flex items-center justify-center gap-1 cursor-pointer"
           >
-            View full leaderboard
+            See full leaderboard
             <ArrowRight className="size-3.5" />
           </button>
         </motion.div>

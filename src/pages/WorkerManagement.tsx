@@ -547,13 +547,13 @@ export default function WorkerManagement({ onAddAuditLog }: WorkerManagementProp
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
-            <h1 className="text-2xl sm:text-3xl font-heading font-bold tracking-tight text-foreground">Worker Directory</h1>
+            <h1 className="text-2xl sm:text-3xl font-heading font-bold tracking-tight text-foreground">Worker Directory & Management</h1>
             <span className="bg-primary/10 text-primary text-xs font-bold px-2.5 py-1 rounded-full border border-primary/20">
               {metrics.total} Registered
             </span>
           </div>
           <p className="text-sm text-muted-foreground mt-0.5">
-            Monitor earner activities, risk scores, wallet statuses, and account standing in real time.
+            Monitor earner accounts, track activity levels, manage risk scores, and audit worker wallets in real time.
           </p>
         </div>
 
@@ -587,7 +587,7 @@ export default function WorkerManagement({ onAddAuditLog }: WorkerManagementProp
             <Users className="size-5" />
           </div>
           <div className="min-w-0">
-            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">Total Directory</span>
+            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">Total Workers</span>
             <span className="text-xl sm:text-2xl font-bold font-mono text-foreground leading-tight">{metrics.total}</span>
           </div>
         </div>
@@ -597,7 +597,7 @@ export default function WorkerManagement({ onAddAuditLog }: WorkerManagementProp
             <ShieldCheck className="size-5" />
           </div>
           <div className="min-w-0">
-            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">Active Earners</span>
+            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">Active Workers</span>
             <span className="text-xl sm:text-2xl font-bold font-mono text-emerald-600 dark:text-emerald-400 leading-tight">
               {metrics.active}
             </span>
@@ -635,7 +635,7 @@ export default function WorkerManagement({ onAddAuditLog }: WorkerManagementProp
             <Search className="absolute left-3.5 top-3 size-4 text-muted-foreground" />
             <input
               type="text"
-              placeholder="Search worker by name, username, email, or phone..."
+              placeholder="Search worker by name, email, phone number, or ID..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="w-full pl-10 pr-9 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 placeholder-muted-foreground/60 transition-all border-none"
@@ -677,8 +677,8 @@ export default function WorkerManagement({ onAddAuditLog }: WorkerManagementProp
               className="text-sm bg-muted/40 rounded-xl px-3.5 py-2.5 font-medium focus:outline-none text-foreground border-none cursor-pointer hover:bg-muted/60 transition-colors"
             >
               <option value="All">All Standings</option>
-              <option value="GOOD font-bold">Good</option>
-              <option value="WATCHLISTED">Watchlisted</option>
+              <option value="GOOD">Healthy (Good)</option>
+              <option value="WATCHLISTED">Under Watch (Watchlisted)</option>
               <option value="RESTRICTED">Restricted</option>
             </select>
 

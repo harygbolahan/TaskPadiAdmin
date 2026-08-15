@@ -112,24 +112,26 @@ export default function RevenueAnalytics() {
   const postingsTotal = financial ? financial.postings_by_type.reduce((sum, p) => sum + Math.abs(p.total_kobo), 0) || 1 : 1;
 
   return (
-    <motion.div variants={containerVariants} initial="hidden" animate="visible" className="space-y-6">
-      <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+    <motion.div variants={containerVariants} initial="hidden" animate="visible" className="space-y-4 sm:space-y-6">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 sm:gap-4">
         <div>
-          <h1 className="text-2xl font-heading font-semibold tracking-tight">Revenue & Cost Analytics</h1>
-          <p className="text-sm text-muted-foreground">The platform's real cost side — ledger postings, withdrawal payouts and fees — sourced from the live financial/withdrawal-payout reports, plus the margin TaskFarm keeps from integration-sourced task types (below). There is still no advertiser-revenue domain in this backend, so this reads platform fees earned and integration profit as the revenue proxy, not advertiser billing.</p>
+          <h1 className="text-xl sm:text-2xl lg:text-3xl font-heading font-bold tracking-tight">Platform Revenue & Cost Analytics</h1>
+          <p className="text-xs sm:text-sm text-muted-foreground mt-0.5 sm:mt-1">
+            Track platform earnings, worker payout volumes, unreleased escrow funds, ledger balances, and integration profits in real time.
+          </p>
         </div>
-        <div className="bg-card rounded-xl p-3 flex items-center gap-2 shadow-xs text-sm">
+        <div className="bg-card rounded-xl p-2.5 sm:p-3 flex items-center gap-2 shadow-xs text-xs sm:text-sm shrink-0 self-stretch sm:self-auto justify-between sm:justify-start border border-border/60">
           <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="border-none bg-muted/40 rounded-lg px-2 py-1.5 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-primary/45" />
           <span className="text-muted-foreground">to</span>
           <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="border-none bg-muted/40 rounded-lg px-2 py-1.5 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-primary/45" />
         </div>
       </div>
 
-      {error && <div className="text-sm text-rose-500 font-semibold">{error}</div>}
+      {error && <div className="text-xs sm:text-sm text-rose-500 font-semibold">{error}</div>}
 
       {reconciliation && (
-        <div className={`rounded-2xl p-4 flex items-center gap-2 text-sm font-semibold ${reconciliation.balanced ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/20 dark:text-emerald-400' : 'bg-rose-50 text-rose-700 dark:bg-rose-950/20 dark:text-rose-400'}`}>
-          {reconciliation.balanced ? <CheckCircle2 className="size-4" /> : <AlertTriangle className="size-4" />}
+        <div className={`rounded-xl sm:rounded-2xl p-3.5 sm:p-4 flex items-center gap-2 text-xs sm:text-sm font-semibold ${reconciliation.balanced ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/20 dark:text-emerald-400 border border-emerald-200/50' : 'bg-rose-50 text-rose-700 dark:bg-rose-950/20 dark:text-rose-400 border border-rose-200/50'}`}>
+          {reconciliation.balanced ? <CheckCircle2 className="size-4 shrink-0" /> : <AlertTriangle className="size-4 shrink-0" />}
           Ledger is {reconciliation.balanced ? 'balanced' : `out of balance (${reconciliation.drift.length} drift entries)`}
         </div>
       )}
@@ -138,56 +140,64 @@ export default function RevenueAnalytics() {
         <div className="text-center py-16"><Loader2 className="size-6 animate-spin text-primary inline" /></div>
       ) : financial && payout ? (
         <>
-          {/* KPI Row */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
-            <motion.div variants={itemVariants} className="bg-card rounded-2xl p-6 shadow-sm">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Fees Earned</span>
-                <div className="p-2.5 rounded-xl bg-emerald-500/10 text-emerald-500"><DollarSign className="size-4.5" /></div>
+          {/* KPI Row - 2 columns on mobile, 4 on desktop */}
+          <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 md:gap-5">
+            <motion.div variants={itemVariants} className="bg-card rounded-xl sm:rounded-2xl p-3.5 sm:p-5 md:p-6 shadow-sm border border-border/40 flex flex-col justify-between">
+              <div className="flex items-center justify-between gap-1.5">
+                <span className="text-[10px] sm:text-xs font-semibold text-muted-foreground uppercase tracking-wider truncate">Platform Fees Earned</span>
+                <div className="p-1.5 sm:p-2.5 rounded-lg sm:rounded-xl bg-emerald-500/10 text-emerald-500 shrink-0"><DollarSign className="size-3.5 sm:size-4.5" /></div>
               </div>
-              <span className="text-2xl font-bold tracking-tight font-heading mt-4 block">{formatKobo(financial.fees_earned_kobo)}</span>
-              <p className="text-xs text-muted-foreground mt-2">SYSTEM_FEES ledger balance for this range</p>
+              <div className="mt-2.5 sm:mt-4">
+                <span className="text-base sm:text-xl lg:text-2xl font-bold tracking-tight font-heading block truncate">{formatKobo(financial.fees_earned_kobo)}</span>
+                <p className="text-[11px] sm:text-xs text-muted-foreground mt-0.5 sm:mt-2 truncate">System fees earned in range</p>
+              </div>
             </motion.div>
 
-            <motion.div variants={itemVariants} className="bg-card rounded-2xl p-6 shadow-sm">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Withdrawal Volume</span>
-                <div className="p-2.5 rounded-xl bg-rose-500/10 text-rose-500"><Wallet className="size-4.5" /></div>
+            <motion.div variants={itemVariants} className="bg-card rounded-xl sm:rounded-2xl p-3.5 sm:p-5 md:p-6 shadow-sm border border-border/40 flex flex-col justify-between">
+              <div className="flex items-center justify-between gap-1.5">
+                <span className="text-[10px] sm:text-xs font-semibold text-muted-foreground uppercase tracking-wider truncate">Worker Payout Volume</span>
+                <div className="p-1.5 sm:p-2.5 rounded-lg sm:rounded-xl bg-rose-500/10 text-rose-500 shrink-0"><Wallet className="size-3.5 sm:size-4.5" /></div>
               </div>
-              <span className="text-2xl font-bold tracking-tight font-heading mt-4 block">{formatKobo(payout.volume_kobo)}</span>
-              <p className="text-xs text-muted-foreground mt-2">{payout.count} withdrawals · {payout.reversals} reversed</p>
+              <div className="mt-2.5 sm:mt-4">
+                <span className="text-base sm:text-xl lg:text-2xl font-bold tracking-tight font-heading block truncate">{formatKobo(payout.volume_kobo)}</span>
+                <p className="text-[11px] sm:text-xs text-muted-foreground mt-0.5 sm:mt-2 truncate">{payout.count} payouts · {payout.reversals} reversed</p>
+              </div>
             </motion.div>
 
-            <motion.div variants={itemVariants} className="bg-card rounded-2xl p-6 shadow-sm">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Escrow Balance</span>
-                <div className="p-2.5 rounded-xl bg-primary/10 text-primary"><Lock className="size-4.5" /></div>
+            <motion.div variants={itemVariants} className="bg-card rounded-xl sm:rounded-2xl p-3.5 sm:p-5 md:p-6 shadow-sm border border-border/40 flex flex-col justify-between">
+              <div className="flex items-center justify-between gap-1.5">
+                <span className="text-[10px] sm:text-xs font-semibold text-muted-foreground uppercase tracking-wider truncate">Locked Task Escrow</span>
+                <div className="p-1.5 sm:p-2.5 rounded-lg sm:rounded-xl bg-primary/10 text-primary shrink-0"><Lock className="size-3.5 sm:size-4.5" /></div>
               </div>
-              <span className="text-2xl font-bold tracking-tight font-heading mt-4 block">{formatKobo(financial.escrow_balance_kobo)}</span>
-              <p className="text-xs text-muted-foreground mt-2">Task rewards still locked, unreleased</p>
+              <div className="mt-2.5 sm:mt-4">
+                <span className="text-base sm:text-xl lg:text-2xl font-bold tracking-tight font-heading block truncate">{formatKobo(financial.escrow_balance_kobo)}</span>
+                <p className="text-[11px] sm:text-xs text-muted-foreground mt-0.5 sm:mt-2 truncate">Unreleased task rewards in escrow</p>
+              </div>
             </motion.div>
 
-            <motion.div variants={itemVariants} className="bg-card rounded-2xl p-6 shadow-sm">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Bonus Liability</span>
-                <div className="p-2.5 rounded-xl bg-amber-500/10 text-amber-500"><Gift className="size-4.5" /></div>
+            <motion.div variants={itemVariants} className="bg-card rounded-xl sm:rounded-2xl p-3.5 sm:p-5 md:p-6 shadow-sm border border-border/40 flex flex-col justify-between">
+              <div className="flex items-center justify-between gap-1.5">
+                <span className="text-[10px] sm:text-xs font-semibold text-muted-foreground uppercase tracking-wider truncate">Bonus Pool Liability</span>
+                <div className="p-1.5 sm:p-2.5 rounded-lg sm:rounded-xl bg-amber-500/10 text-amber-500 shrink-0"><Gift className="size-3.5 sm:size-4.5" /></div>
               </div>
-              <span className="text-2xl font-bold tracking-tight font-heading mt-4 block">{formatKobo(financial.bonus_liability_kobo)}</span>
-              <p className="text-xs text-muted-foreground mt-2">Avg approval SLA: {avgSlaHours.toFixed(1)}h</p>
+              <div className="mt-2.5 sm:mt-4">
+                <span className="text-base sm:text-xl lg:text-2xl font-bold tracking-tight font-heading block truncate">{formatKobo(financial.bonus_liability_kobo)}</span>
+                <p className="text-[11px] sm:text-xs text-muted-foreground mt-0.5 sm:mt-2 truncate">Avg approval time: {avgSlaHours.toFixed(1)}h</p>
+              </div>
             </motion.div>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
-            <motion.div variants={itemVariants} className="lg:col-span-3 bg-card rounded-2xl p-6 shadow-sm space-y-4">
+          <div className="grid grid-cols-1 lg:grid-cols-5 gap-4 sm:gap-6">
+            <motion.div variants={itemVariants} className="lg:col-span-3 bg-card rounded-xl sm:rounded-2xl p-4 sm:p-6 shadow-sm space-y-3 sm:space-y-4 border border-border/40">
               <div>
-                <h3 className="font-heading font-semibold text-base">Approved Earnings (7 days)</h3>
-                <p className="text-sm text-muted-foreground mt-0.5">Real daily approved-reward totals — the same widget the Dashboard uses</p>
+                <h3 className="font-heading font-semibold text-sm sm:text-base">Approved Worker Rewards (Past 7 Days)</h3>
+                <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">Daily total approved task rewards paid to workers</p>
               </div>
               <TrendChart id="revenue-earnings" data={sparklineData} labels={sparklineLabels} strokeColor="#10b981" fillColor="rgba(16, 185, 129, 0.08)" isCurrency />
             </motion.div>
 
-            <motion.div variants={itemVariants} className="lg:col-span-2 bg-card rounded-2xl p-6 shadow-sm space-y-4">
-              <h3 className="font-heading font-semibold text-base">Ledger Postings by Type</h3>
+            <motion.div variants={itemVariants} className="lg:col-span-2 bg-card rounded-xl sm:rounded-2xl p-4 sm:p-6 shadow-sm space-y-3 sm:space-y-4 border border-border/40">
+              <h3 className="font-heading font-semibold text-sm sm:text-base">System Ledger Transactions</h3>
               <div className="space-y-3">
                 {financial.postings_by_type.map(p => {
                   const pct = Math.round((Math.abs(p.total_kobo) / postingsTotal) * 100);
@@ -200,7 +210,7 @@ export default function RevenueAnalytics() {
                       <div className="w-full bg-muted rounded-full h-1.5 overflow-hidden">
                         <motion.div initial={{ width: 0 }} animate={{ width: `${pct}%` }} transition={{ duration: 0.6 }} className="bg-primary h-full rounded-full" />
                       </div>
-                      <span className="text-xs text-muted-foreground">{p.leg_count} legs</span>
+                      <span className="text-[11px] text-muted-foreground">{p.leg_count} legs</span>
                     </div>
                   );
                 })}
@@ -209,30 +219,30 @@ export default function RevenueAnalytics() {
           </div>
 
           {/* Withdrawal failures by bank */}
-          <motion.div variants={itemVariants} className="bg-card rounded-2xl shadow-sm overflow-hidden">
-            <div className="p-6 pb-0 flex items-center justify-between">
+          <motion.div variants={itemVariants} className="bg-card rounded-xl sm:rounded-2xl shadow-sm overflow-hidden border border-border/40">
+            <div className="p-4 sm:p-6 pb-0 flex items-center justify-between">
               <div>
-                <h3 className="font-heading font-semibold text-base">Withdrawal Failures by Bank</h3>
-                <p className="text-sm text-muted-foreground mt-0.5">Failed payout attempts, grouped by destination bank, for this range</p>
+                <h3 className="font-heading font-semibold text-sm sm:text-base">Failed Payouts by Bank</h3>
+                <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">Failed payout attempts grouped by destination bank in this range</p>
               </div>
-              <Building2 className="size-4.5 text-muted-foreground" />
+              <Building2 className="size-4 sm:size-4.5 text-muted-foreground" />
             </div>
-            <div className="overflow-x-auto mt-4">
+            <div className="overflow-x-auto mt-3 sm:mt-4">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="bg-muted/40 border-none text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                    <th className="p-4">Bank</th>
-                    <th className="p-4 text-right pr-6">Failures</th>
+                  <tr className="bg-muted/40 border-none text-[11px] sm:text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                    <th className="p-3 sm:p-4">Bank Name</th>
+                    <th className="p-3 sm:p-4 text-right pr-4 sm:pr-6">Failed Attempts</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
                   {payout.failures_by_bank.length === 0 ? (
-                    <tr><td colSpan={2} className="p-8 text-center text-sm text-muted-foreground">No payout failures in this range.</td></tr>
+                    <tr><td colSpan={2} className="p-6 sm:p-8 text-center text-xs sm:text-sm text-muted-foreground">No payout failures recorded in this date range.</td></tr>
                   ) : (
                     payout.failures_by_bank.map(f => (
                       <tr key={f.bank} className="hover:bg-muted/20 transition-all">
-                        <td className="p-4 font-semibold text-sm text-foreground">{f.bank}</td>
-                        <td className="p-4 text-right pr-6 font-bold font-mono text-rose-500">{f.failures}</td>
+                        <td className="p-3 sm:p-4 font-semibold text-xs sm:text-sm text-foreground">{f.bank}</td>
+                        <td className="p-3 sm:p-4 text-right pr-4 sm:pr-6 font-bold font-mono text-xs sm:text-sm text-rose-500">{f.failures}</td>
                       </tr>
                     ))
                   )}
@@ -243,11 +253,11 @@ export default function RevenueAnalytics() {
         </>
       ) : null}
 
-      {/* Integration Profit — lifetime cumulative report, independent of the date-range/financial-summary state above */}
-      <motion.div variants={itemVariants} initial="hidden" animate="visible" className="bg-card rounded-2xl shadow-sm overflow-hidden">
-        <div className="p-6 pb-0 flex items-center justify-between">
+      {/* Integration Profit — lifetime cumulative report */}
+      <motion.div variants={itemVariants} initial="hidden" animate="visible" className="bg-card rounded-xl sm:rounded-2xl shadow-sm overflow-hidden border border-border/40">
+        <div className="p-4 sm:p-6 pb-0 flex items-center justify-between">
           <div>
-            <h3 className="font-heading font-semibold text-base">Integration Profit</h3>
+            <h3 className="font-heading font-semibold text-sm sm:text-base">Third-Party Task Integration Margins</h3>
             <p className="text-sm text-muted-foreground mt-0.5">
               Per task-type breakdown of what TaskFarm keeps versus pays out on tasks sourced from integration
               partners like CampaignHQ — a lifetime cumulative total since launch, not limited to the date range above.

@@ -17,6 +17,7 @@ export interface WithdrawalPayout {
   status: PayoutStatus
   provider_transfer_ref: string | null
   failure_code: string | null
+  raw_response: Record<string, unknown> | null
   settled_at: string | null
 }
 
@@ -132,6 +133,10 @@ function abandon(uuid: string, reason: string): Promise<WithdrawalDetail> {
   return apiRequest<WithdrawalDetail>(`/admin/withdrawals/${uuid}/abandon`, { method: "POST", body: { reason } })
 }
 
+function reconcile(uuid: string, reason: string): Promise<WithdrawalDetail> {
+  return apiRequest<WithdrawalDetail>(`/admin/withdrawals/${uuid}/reconcile`, { method: "POST", body: { reason } })
+}
+
 function listBanks(): Promise<Bank[]> {
   return apiRequest<Bank[]>(`/admin/banks`)
 }
@@ -148,4 +153,4 @@ function deactivateBank(uuid: string): Promise<{ uuid: string; is_active: boolea
   return apiRequest<{ uuid: string; is_active: boolean }>(`/admin/banks/${uuid}/deactivate`, { method: "POST" })
 }
 
-export const withdrawalApi = { list, show, approve, bulkApprove, reject, retry, abandon, listBanks, refreshBanks, activateBank, deactivateBank }
+export const withdrawalApi = { list, show, approve, bulkApprove, reject, retry, abandon, reconcile, listBanks, refreshBanks, activateBank, deactivateBank }

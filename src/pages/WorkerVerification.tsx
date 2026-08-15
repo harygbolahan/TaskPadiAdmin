@@ -193,7 +193,7 @@ export default function WorkerVerification({ onAddAuditLog }: WorkerVerification
             </span>
           </div>
           <p className="text-sm text-muted-foreground mt-0.5">
-            Review government ID documents, audit submitted worker verifications, and manage approvals.
+            Review submitted government IDs, verify worker identities, and manage KYC approvals.
           </p>
         </div>
 
@@ -227,7 +227,7 @@ export default function WorkerVerification({ onAddAuditLog }: WorkerVerification
             <Clock className="size-5" />
           </div>
           <div className="min-w-0">
-            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">Pending Audit</span>
+            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">Pending Reviews</span>
             <span className="text-xl sm:text-2xl font-bold font-mono text-amber-600 dark:text-amber-400 leading-tight">
               {metrics.pending}
             </span>
@@ -251,7 +251,7 @@ export default function WorkerVerification({ onAddAuditLog }: WorkerVerification
             <XCircle className="size-5" />
           </div>
           <div className="min-w-0">
-            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">Rejected</span>
+            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">Rejected KYC</span>
             <span className="text-xl sm:text-2xl font-bold font-mono text-rose-600 dark:text-rose-400 leading-tight">
               {metrics.rejected}
             </span>
