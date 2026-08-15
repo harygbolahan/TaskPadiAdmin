@@ -17,7 +17,7 @@ export interface KycSubmission {
   }
 }
 
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "https://taskfarm.bitrahq.com/api/v1"
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "https://server.taskpadi.ng/api/v1"
 
 function list(params?: { status?: KycStatus; page?: number }): Promise<PaginatedResult<KycSubmission[]>> {
   const query = new URLSearchParams()
