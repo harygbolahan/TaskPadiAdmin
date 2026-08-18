@@ -20,7 +20,6 @@ import {
   AlertCircle,
   Lock,
   Layers,
-  Sparkles,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import type { AuditLog } from '../types/admin';
