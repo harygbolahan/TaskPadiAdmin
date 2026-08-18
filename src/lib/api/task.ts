@@ -148,6 +148,10 @@ function raiseSlots(uuid: string, totalSlots: number): Promise<TaskDetail> {
   return apiRequest<TaskDetail>(`/admin/tasks/${uuid}/raise-slots`, { method: "POST", body: { total_slots: totalSlots } })
 }
 
+function remove(uuid: string): Promise<void> {
+  return apiRequest<void>(`/admin/tasks/${uuid}/delete`, { method: "POST" })
+}
+
 export const taskApi = {
   list,
   show,
@@ -160,4 +164,5 @@ export const taskApi = {
   duplicate,
   extendExpiry,
   raiseSlots,
+  delete: remove,
 }

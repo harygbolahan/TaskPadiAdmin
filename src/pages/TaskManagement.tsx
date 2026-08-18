@@ -21,7 +21,8 @@ import {
   Layers,
   Eye,
   Copy,
-  Check
+  Check,
+  Trash2
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import type { AuditLog } from '../types/admin';
@@ -29,6 +30,7 @@ import { ApiError } from '../lib/apiClient';
 import { taskApi, type TaskListItem, type TaskDetail, type TaskType, type TaskStatus } from '../lib/api/task';
 import { taskCategoryApi, type TaskCategory } from '../lib/api/taskCategory';
 import { taskTypeApi, type TaskType as TaskTypeConfig } from '../lib/api/taskType';
+import { ConfirmDeleteModal } from '../components/ConfirmDeleteModal';
 
 interface TaskManagementProps {
   onAddAuditLog: (log: AuditLog) => void;
@@ -86,6 +88,7 @@ export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
   const [refreshKey, setRefreshKey] = useState(0);
   const [actionBusyUuid, setActionBusyUuid] = useState<string | null>(null);
   const [actionMessage, setActionMessage] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState<TaskListItem | null>(null);
 
   // Extend-expiry / raise-slots modal
   const [fieldModal, setFieldModal] = useState<{ task: TaskListItem; kind: 'extend' | 'raise' | 'url' } | null>(null);
@@ -294,6 +297,24 @@ export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
       setActionBusyUuid(null);
       setTimeout(() => setActionMessage(''), 3500);
     }
+  }
+
+  function handleDeleted() {
+    if (deleteTarget) {
+      setActionMessage(`Task "${deleteTarget.title}" deleted.`);
+      onAddAuditLog({
+        id: generateAuditId(),
+        action: 'Delete Task',
+        details: `Deleted task ${deleteTarget.uuid} ("${deleteTarget.title}").`,
+        adminName: 'Super Admin',
+        timestamp: new Date().toISOString(),
+        status: 'Warning',
+      });
+    }
+    if (selectedTaskUuid === deleteTarget?.uuid) setSelectedTaskUuid(null);
+    setDeleteTarget(null);
+    setRefreshKey((k) => k + 1);
+    setTimeout(() => setActionMessage(''), 3500);
   }
 
   function openFieldModal(task: TaskListItem, kind: 'extend' | 'raise' | 'url') {
@@ -767,6 +788,16 @@ export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
                             <XCircle className="size-3.5" />
                           </button>
                         )}
+
+                        {task.slots_taken === 0 && (
+                          <button
+                            onClick={() => setDeleteTarget(task)}
+                            className="bg-card hover:bg-rose-500/10 hover:text-rose-500 text-muted-foreground font-bold rounded-xl text-xs px-2 py-1.5 border border-border/50 hover:border-rose-500/20 transition-all cursor-pointer"
+                            title="Delete Task"
+                          >
+                            <Trash2 className="size-3.5" />
+                          </button>
+                        )}
                       </div>
                     </div>
                   </motion.div>
@@ -863,6 +894,15 @@ export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
                           >
                             Extend
                           </button>
+                          {task.slots_taken === 0 && (
+                            <button
+                              onClick={() => setDeleteTarget(task)}
+                              className="bg-muted hover:bg-rose-500/10 hover:text-rose-500 text-foreground font-bold rounded-lg text-xs px-2.5 py-1 transition-all cursor-pointer"
+                              title="Delete Task"
+                            >
+                              <Trash2 className="size-3.5" />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -1396,6 +1436,15 @@ export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
                               <XCircle className="size-3.5" /> Cancel Task
                             </button>
                           )}
+
+                          {detailTask.slots_taken === 0 && (
+                            <button
+                              onClick={() => setDeleteTarget(detailTask)}
+                              className="bg-card hover:bg-rose-500/10 hover:text-rose-500 text-muted-foreground font-bold rounded-xl text-xs px-3.5 py-2 border border-border/50 hover:border-rose-500/20 transition-all cursor-pointer flex items-center gap-1.5"
+                            >
+                              <Trash2 className="size-3.5" /> Delete Task
+                            </button>
+                          )}
                         </div>
                       </div>
                     </>
@@ -1406,6 +1455,16 @@ export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
           </div>
         )}
       </AnimatePresence>
+
+      {deleteTarget && (
+        <ConfirmDeleteModal
+          title="Delete Task"
+          itemName={deleteTarget.title}
+          onConfirm={() => taskApi.delete(deleteTarget.uuid)}
+          onClose={() => setDeleteTarget(null)}
+          onDeleted={handleDeleted}
+        />
+      )}
     </div>
   );
 }

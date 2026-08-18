@@ -30,7 +30,8 @@ import {
   RotateCcw,
   ShieldAlert,
   ShieldCheck,
-  ArrowUpRight
+  ArrowUpRight,
+  Edit2
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import type { AuditLog } from '../types/admin';
@@ -174,6 +175,25 @@ export default function WorkerManagement({ onAddAuditLog }: WorkerManagementProp
   const [resendBusy, setResendBusy] = useState<'verification' | 'password' | null>(null);
   const [resendMessage, setResendMessage] = useState('');
 
+  // Edit profile form
+  const [showEditProfile, setShowEditProfile] = useState(false);
+  const [profileFirstName, setProfileFirstName] = useState('');
+  const [profileLastName, setProfileLastName] = useState('');
+  const [profileEmail, setProfileEmail] = useState('');
+  const [profilePhone, setProfilePhone] = useState('');
+  const [profileState, setProfileState] = useState('');
+  const [profileGender, setProfileGender] = useState('');
+  const [profileDob, setProfileDob] = useState('');
+  const [profileBusy, setProfileBusy] = useState(false);
+  const [profileError, setProfileError] = useState('');
+
+  // Set password (reveal-once)
+  const [showSetPassword, setShowSetPassword] = useState(false);
+  const [passwordBusy, setPasswordBusy] = useState(false);
+  const [passwordError, setPasswordError] = useState('');
+  const [revealedPassword, setRevealedPassword] = useState<string | null>(null);
+  const [copiedPassword, setCopiedPassword] = useState(false);
+
   // Social verify / bank override busy state
   const [socialBusyUuid, setSocialBusyUuid] = useState<string | null>(null);
   const [bankOverridePrompt, setBankOverridePrompt] = useState<string | null>(null);
@@ -306,6 +326,8 @@ export default function WorkerManagement({ onAddAuditLog }: WorkerManagementProp
     setActionReason('');
     setActionError('');
     setShowAdjustRisk(false);
+    setShowEditProfile(false);
+    closeSetPassword();
   }
 
   function syncListFromDetail(detail: WorkerDetail) {
@@ -484,6 +506,83 @@ export default function WorkerManagement({ onAddAuditLog }: WorkerManagementProp
     } finally {
       setRiskBusy(false);
     }
+  }
+
+  function openEditProfile() {
+    if (!activeWorker) return;
+    setProfileFirstName(activeWorker.first_name);
+    setProfileLastName(activeWorker.last_name);
+    setProfileEmail(activeWorker.email);
+    setProfilePhone(activeWorker.phone ?? '');
+    setProfileState(activeWorker.state ?? '');
+    setProfileGender(activeWorker.gender ?? '');
+    setProfileDob(activeWorker.date_of_birth ?? '');
+    setProfileError('');
+    setShowEditProfile(true);
+  }
+
+  async function submitEditProfile() {
+    if (!activeWorkerUuid) return;
+    if (!profileFirstName.trim() || !profileLastName.trim() || !profileEmail.trim()) {
+      setProfileError('First name, last name, and email are required.');
+      return;
+    }
+    setProfileBusy(true);
+    setProfileError('');
+    try {
+      const updated = await workerApi.updateProfile(activeWorkerUuid, {
+        first_name: profileFirstName.trim(),
+        last_name: profileLastName.trim(),
+        email: profileEmail.trim(),
+        phone: profilePhone.trim() || null,
+        state: profileState.trim() || null,
+        gender: profileGender.trim() || null,
+        date_of_birth: profileDob || null,
+      });
+      setActiveWorker(updated);
+      syncListFromDetail(updated);
+      onAddAuditLog({
+        id: `AUD-${Math.floor(1000 + Math.random() * 9000)}`,
+        action: 'Update Worker Profile',
+        details: `Updated profile details for worker ${activeWorkerUuid}.`,
+        adminName: 'Super Admin',
+        timestamp: new Date().toISOString(),
+        status: 'Success',
+      });
+      setShowEditProfile(false);
+    } catch (err) {
+      setProfileError(errorMessage(err));
+    } finally {
+      setProfileBusy(false);
+    }
+  }
+
+  async function submitResetPassword() {
+    if (!activeWorkerUuid) return;
+    setPasswordBusy(true);
+    setPasswordError('');
+    try {
+      const { password } = await workerApi.resetPasswordManual(activeWorkerUuid);
+      setRevealedPassword(password);
+      onAddAuditLog({
+        id: `AUD-${Math.floor(1000 + Math.random() * 9000)}`,
+        action: 'Reset Worker Password',
+        details: `Set a new password for worker ${activeWorkerUuid}.`,
+        adminName: 'Super Admin',
+        timestamp: new Date().toISOString(),
+        status: 'Warning',
+      });
+    } catch (err) {
+      setPasswordError(errorMessage(err));
+    } finally {
+      setPasswordBusy(false);
+    }
+  }
+
+  function closeSetPassword() {
+    setShowSetPassword(false);
+    setRevealedPassword(null);
+    setPasswordError('');
   }
 
   async function handleResend(kind: 'verification' | 'password') {
@@ -1270,6 +1369,16 @@ export default function WorkerManagement({ onAddAuditLog }: WorkerManagementProp
                             <span className="text-muted-foreground text-xs block">Onboarded On</span>
                             <span className="font-semibold text-foreground mt-0.5 block">{formatDate(activeWorker.onboarded_at)}</span>
                           </div>
+
+                          <div className="bg-muted/20 p-2.5 rounded-xl">
+                            <span className="text-muted-foreground text-xs block">Gender</span>
+                            <span className="font-semibold text-foreground mt-0.5 block">{activeWorker.gender ?? '—'}</span>
+                          </div>
+
+                          <div className="bg-muted/20 p-2.5 rounded-xl">
+                            <span className="text-muted-foreground text-xs block">Date of Birth</span>
+                            <span className="font-semibold text-foreground mt-0.5 block">{formatDate(activeWorker.date_of_birth)}</span>
+                          </div>
                         </div>
 
                         {/* Quick Resend Actions */}
@@ -1827,6 +1936,138 @@ export default function WorkerManagement({ onAddAuditLog }: WorkerManagementProp
                       </div>
                     )}
 
+                    {showEditProfile && (
+                      <div className="bg-card rounded-2xl p-4 space-y-3 border border-border/60 shadow-sm">
+                        <span className="text-sm font-bold text-foreground block">Edit Profile</span>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <input
+                            type="text"
+                            placeholder="First name"
+                            value={profileFirstName}
+                            onChange={(e) => setProfileFirstName(e.target.value)}
+                            className="w-full px-3 py-2 rounded-xl text-xs sm:text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"
+                          />
+                          <input
+                            type="text"
+                            placeholder="Last name"
+                            value={profileLastName}
+                            onChange={(e) => setProfileLastName(e.target.value)}
+                            className="w-full px-3 py-2 rounded-xl text-xs sm:text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"
+                          />
+                          <input
+                            type="email"
+                            placeholder="Email address"
+                            value={profileEmail}
+                            onChange={(e) => setProfileEmail(e.target.value)}
+                            className="w-full px-3 py-2 rounded-xl text-xs sm:text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"
+                          />
+                          <input
+                            type="text"
+                            placeholder="Phone number"
+                            value={profilePhone}
+                            onChange={(e) => setProfilePhone(e.target.value)}
+                            className="w-full px-3 py-2 rounded-xl text-xs sm:text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"
+                          />
+                          <input
+                            type="text"
+                            placeholder="State"
+                            value={profileState}
+                            onChange={(e) => setProfileState(e.target.value)}
+                            className="w-full px-3 py-2 rounded-xl text-xs sm:text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"
+                          />
+                          <input
+                            type="text"
+                            placeholder="Gender"
+                            value={profileGender}
+                            onChange={(e) => setProfileGender(e.target.value)}
+                            className="w-full px-3 py-2 rounded-xl text-xs sm:text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"
+                          />
+                          <input
+                            type="date"
+                            placeholder="Date of birth"
+                            value={profileDob}
+                            onChange={(e) => setProfileDob(e.target.value)}
+                            className="w-full px-3 py-2 rounded-xl text-xs sm:text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"
+                          />
+                        </div>
+                        {profileError && <div className="text-xs font-bold text-rose-500">{profileError}</div>}
+                        <div className="flex gap-2 justify-end">
+                          <button
+                            onClick={() => setShowEditProfile(false)}
+                            className="bg-muted hover:bg-muted/80 text-foreground text-xs font-medium px-3.5 py-1.5 rounded-xl border-none cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            onClick={() => void submitEditProfile()}
+                            disabled={profileBusy}
+                            className="bg-primary hover:bg-primary/90 disabled:opacity-40 text-primary-foreground text-xs font-bold px-3.5 py-1.5 rounded-xl border-none cursor-pointer flex items-center gap-1.5"
+                          >
+                            {profileBusy && <Loader2 className="size-3.5 animate-spin" />}
+                            Save Changes
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {showSetPassword && (
+                      <div className="bg-card rounded-2xl p-4 space-y-3 border border-border/60 shadow-sm">
+                        <span className="text-sm font-bold text-foreground block">Set New Password</span>
+                        {revealedPassword ? (
+                          <>
+                            <div className="flex items-center justify-between gap-3 rounded-xl border border-border/60 bg-muted/30 px-3.5 py-2.5">
+                              <span className="font-mono text-sm font-bold tracking-wide text-foreground">{revealedPassword}</span>
+                              <button
+                                onClick={() => {
+                                  copyToClipboard(revealedPassword);
+                                  setCopiedPassword(true);
+                                  setTimeout(() => setCopiedPassword(false), 2000);
+                                }}
+                                className="hover:text-foreground text-muted-foreground p-1 rounded cursor-pointer transition-colors shrink-0"
+                                title="Copy password"
+                              >
+                                {copiedPassword ? <Check className="size-4 text-emerald-500" /> : <Copy className="size-4" />}
+                              </button>
+                            </div>
+                            <p className="text-[11px] text-amber-600 dark:text-amber-400 font-semibold">
+                              This password won't be shown again — copy it now and relay it to the worker directly.
+                            </p>
+                            <div className="flex justify-end">
+                              <button
+                                onClick={closeSetPassword}
+                                className="bg-muted hover:bg-muted/80 text-foreground text-xs font-medium px-3.5 py-1.5 rounded-xl border-none cursor-pointer"
+                              >
+                                Done
+                              </button>
+                            </div>
+                          </>
+                        ) : (
+                          <>
+                            <p className="text-xs text-muted-foreground">
+                              Generates a new random password for this worker's account, replacing the old one immediately. You'll need to relay it to them yourself.
+                            </p>
+                            {passwordError && <div className="text-xs font-bold text-rose-500">{passwordError}</div>}
+                            <div className="flex gap-2 justify-end">
+                              <button
+                                onClick={closeSetPassword}
+                                className="bg-muted hover:bg-muted/80 text-foreground text-xs font-medium px-3.5 py-1.5 rounded-xl border-none cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                onClick={() => void submitResetPassword()}
+                                disabled={passwordBusy}
+                                className="bg-primary hover:bg-primary/90 disabled:opacity-40 text-primary-foreground text-xs font-bold px-3.5 py-1.5 rounded-xl border-none cursor-pointer flex items-center gap-1.5"
+                              >
+                                {passwordBusy && <Loader2 className="size-3.5 animate-spin" />}
+                                Generate & Set New Password
+                              </button>
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    )}
+
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                       {activeWorker.account_status === 'ACTIVE' ? (
                         <button
@@ -1858,6 +2099,20 @@ export default function WorkerManagement({ onAddAuditLog }: WorkerManagementProp
                         className="bg-card hover:bg-muted text-foreground text-center py-2.5 text-xs font-bold rounded-xl border border-border/50 transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
                       >
                         <Gauge className="size-3.5" /> Adjust Risk
+                      </button>
+
+                      <button
+                        onClick={() => (showEditProfile ? setShowEditProfile(false) : openEditProfile())}
+                        className="bg-card hover:bg-muted text-foreground text-center py-2.5 text-xs font-bold rounded-xl border border-border/50 transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
+                      >
+                        <Edit2 className="size-3.5" /> Edit Profile
+                      </button>
+
+                      <button
+                        onClick={() => (showSetPassword ? closeSetPassword() : setShowSetPassword(true))}
+                        className="bg-card hover:bg-muted text-foreground text-center py-2.5 text-xs font-bold rounded-xl border border-border/50 transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
+                      >
+                        <KeyRound className="size-3.5" /> Set Password
                       </button>
 
                       {activeWorker.wallet &&

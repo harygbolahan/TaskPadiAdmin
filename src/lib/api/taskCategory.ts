@@ -45,10 +45,15 @@ function enable(uuid: string): Promise<{ uuid: string; is_active: boolean }> {
   return apiRequest<{ uuid: string; is_active: boolean }>(`/admin/task-categories/${uuid}/activate`, { method: "POST" })
 }
 
+function remove(uuid: string): Promise<void> {
+  return apiRequest<void>(`/admin/task-categories/${uuid}/delete`, { method: "POST" })
+}
+
 export const taskCategoryApi = {
   list,
   create,
   update,
   disable,
   enable,
+  delete: remove,
 }

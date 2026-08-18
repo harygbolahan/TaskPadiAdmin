@@ -36,7 +36,6 @@ import TaskManagement from './pages/TaskManagement';
 import TaskSubmissions from './pages/TaskSubmissions';
 
 // New Sub Pages Imports
-import WorkerVerification from './pages/WorkerVerification';
 import WorkerGroups from './pages/WorkerGroups';
 import TaskCategories from './pages/TaskCategories';
 import TaskTypes from './pages/TaskTypes';
@@ -92,7 +91,7 @@ export default function App() {
 
   // Notifications state
   const [notifications, setNotifications] = useState([
-    { id: '1', msg: '5 submissions pending manual KYC identity verification', read: false },
+    { id: '1', msg: '5 submissions pending manual review', read: false },
     { id: '2', msg: 'OPay Payout payout queue node latency warning: 120ms', read: false },
     { id: '3', msg: 'Sponsor Pepsi top-up deposit invoice completed: ₦250,000', read: true }
   ]);
@@ -387,7 +386,6 @@ export default function App() {
             <Route path={TAB_ROUTES['User Growth']} element={<UserGrowthAnalytics />} />
 
             <Route path={TAB_ROUTES.Workers} element={<WorkerManagement onAddAuditLog={handleAddAuditLog} />} />
-            <Route path={TAB_ROUTES['Worker Verification']} element={<WorkerVerification onAddAuditLog={handleAddAuditLog} />} />
             <Route path={TAB_ROUTES['Worker Groups']} element={<WorkerGroups onAddAuditLog={handleAddAuditLog} />} />
 
             <Route path={TAB_ROUTES.Tasks} element={<TaskManagement onAddAuditLog={handleAddAuditLog} setActiveTab={goToTab} />} />

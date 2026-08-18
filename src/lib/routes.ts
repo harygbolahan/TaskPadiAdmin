@@ -6,7 +6,6 @@ export const TAB_ROUTES: Record<string, string> = {
   'Revenue Analytics': '/analytics/revenue',
   'User Growth': '/analytics/user-growth',
   Workers: '/workers',
-  'Worker Verification': '/workers/verification',
   'Worker Groups': '/workers/groups',
   Tasks: '/tasks',
   'Task Categories': '/tasks/categories',

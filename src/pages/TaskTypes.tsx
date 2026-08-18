@@ -5,18 +5,28 @@ import {
   Edit2,
   Ban,
   RotateCcw,
+  Trash2,
   Loader2,
   X,
   LayoutGrid,
   List,
   CheckCircle2,
   XCircle,
-  Plus
+  Plus,
+  ShieldCheck,
+  Globe,
+  Coins,
+  FileCheck,
+  AlertCircle,
+  Lock,
+  Layers,
+  Sparkles,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import type { AuditLog } from '../types/admin';
 import { ApiError } from '../lib/apiClient';
 import { taskTypeApi, type TaskType, type SocialPlatform, type ProofRequirement, type RateSource, type PlatformKeepType } from '../lib/api/taskType';
+import { ConfirmDeleteModal } from '../components/ConfirmDeleteModal';
 
 interface TaskTypesProps {
   onAddAuditLog: (log: AuditLog) => void;
@@ -64,6 +74,7 @@ export default function TaskTypes({ onAddAuditLog }: TaskTypesProps) {
   const [formBusy, setFormBusy] = useState(false);
 
   const [actionBusyUuid, setActionBusyUuid] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<TaskType | null>(null);
   const [actionMessage, setActionMessage] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
 
@@ -242,6 +253,23 @@ export default function TaskTypes({ onAddAuditLog }: TaskTypesProps) {
       setActionBusyUuid(null);
       setTimeout(() => setActionMessage(''), 3500);
     }
+  }
+
+  function handleDeleted() {
+    if (deleteTarget) {
+      setActionMessage(`Task type "${deleteTarget.name}" deleted.`);
+      onAddAuditLog({
+        id: generateAuditId(),
+        action: 'Delete Task Type',
+        details: `Deleted task type "${deleteTarget.name}" (${deleteTarget.code}).`,
+        adminName: 'Super Admin',
+        timestamp: new Date().toISOString(),
+        status: 'Warning',
+      });
+    }
+    setDeleteTarget(null);
+    setRefreshKey((k) => k + 1);
+    setTimeout(() => setActionMessage(''), 3500);
   }
 
   const filteredTypes = useMemo(() => {
@@ -457,24 +485,34 @@ export default function TaskTypes({ onAddAuditLog }: TaskTypesProps) {
                       Edit
                     </button>
 
-                    <button
-                      onClick={() => void handleToggleActive(type)}
-                      disabled={actionBusyUuid === type.uuid}
-                      className={`font-bold rounded-xl text-xs px-3 py-1.5 transition-all cursor-pointer flex items-center gap-1.5 disabled:opacity-40 border ${
-                        type.is_active
-                          ? 'bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 border-rose-500/20'
-                          : 'bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
-                      }`}
-                    >
-                      {actionBusyUuid === type.uuid ? (
-                        <Loader2 className="size-3.5 animate-spin" />
-                      ) : type.is_active ? (
-                        <Ban className="size-3.5" />
-                      ) : (
-                        <RotateCcw className="size-3.5" />
-                      )}
-                      {type.is_active ? 'Disable' : 'Enable'}
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={() => void handleToggleActive(type)}
+                        disabled={actionBusyUuid === type.uuid}
+                        className={`font-bold rounded-xl text-xs px-3 py-1.5 transition-all cursor-pointer flex items-center gap-1.5 disabled:opacity-40 border ${
+                          type.is_active
+                            ? 'bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 border-rose-500/20'
+                            : 'bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
+                        }`}
+                      >
+                        {actionBusyUuid === type.uuid ? (
+                          <Loader2 className="size-3.5 animate-spin" />
+                        ) : type.is_active ? (
+                          <Ban className="size-3.5" />
+                        ) : (
+                          <RotateCcw className="size-3.5" />
+                        )}
+                        {type.is_active ? 'Disable' : 'Enable'}
+                      </button>
+
+                      <button
+                        onClick={() => setDeleteTarget(type)}
+                        className="bg-card hover:bg-rose-500/10 hover:text-rose-500 text-muted-foreground font-bold rounded-xl text-xs px-2.5 py-1.5 border border-border/50 hover:border-rose-500/20 transition-all cursor-pointer"
+                        title="Delete task type"
+                      >
+                        <Trash2 className="size-3.5" />
+                      </button>
+                    </div>
                   </div>
                 </motion.div>
               ))
@@ -539,6 +577,13 @@ export default function TaskTypes({ onAddAuditLog }: TaskTypesProps) {
                           >
                             {type.is_active ? 'Disable' : 'Enable'}
                           </button>
+                          <button
+                            onClick={() => setDeleteTarget(type)}
+                            className="bg-muted hover:bg-rose-500/10 hover:text-rose-500 text-foreground font-bold rounded-lg text-xs px-2.5 py-1 transition-all cursor-pointer"
+                            title="Delete task type"
+                          >
+                            <Trash2 className="size-3.5" />
+                          </button>
                         </div>
                       </td>
                     </tr>
@@ -550,277 +595,421 @@ export default function TaskTypes({ onAddAuditLog }: TaskTypesProps) {
         </div>
       )}
 
-      {/* Modal Form */}
+      {/* Create / Edit Task Type Drawer */}
       <AnimatePresence>
         {modalMode && (
-          <div className="fixed inset-0 z-50 overflow-hidden flex items-center justify-center p-4">
+          <div className="fixed inset-0 z-50 overflow-hidden" role="dialog" aria-modal="true">
+            {/* Backdrop */}
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
+              transition={{ duration: 0.2 }}
               className="absolute inset-0 bg-slate-950/60 backdrop-blur-xs"
               onClick={closeModal}
             />
 
-            <motion.div
-              initial={{ scale: 0.95, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.95, opacity: 0 }}
-              className="relative bg-card rounded-2xl p-6 shadow-2xl max-w-md w-full border border-border/40 space-y-4 z-10"
-            >
-              <div className="flex items-center justify-between">
-                <h3 className="font-heading font-bold text-base text-foreground">
-                  {modalMode === 'create' ? 'Add Task Type' : 'Edit Task Type'}
-                </h3>
-                <button onClick={closeModal} className="p-1 text-muted-foreground hover:text-foreground rounded-lg cursor-pointer">
-                  <X className="size-4" />
-                </button>
-              </div>
-
-              <form onSubmit={handleSubmit} className="space-y-4">
-                {modalMode === 'create' ? (
-                  <div>
-                    <label className="text-xs font-bold text-muted-foreground uppercase block mb-1">Task Type Code</label>
-                    <input
-                      type="text"
-                      placeholder="e.g. TIKTOK_LIKE"
-                      value={formCode}
-                      onChange={(e) => setFormCode(e.target.value.toUpperCase())}
-                      className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none font-mono"
-                    />
-                    <p className="text-[11px] text-muted-foreground mt-1">
-                      Uppercase letters, digits, and underscores, starting with a letter. Any code works — no longer
-                      limited to a fixed list.
-                    </p>
-                  </div>
-                ) : (
-                  <div>
-                    <label className="text-xs font-bold text-muted-foreground uppercase block mb-1">Task Type Code</label>
-                    <input
-                      type="text"
-                      disabled
-                      value={formCode}
-                      className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/20 text-muted-foreground border-none font-mono cursor-not-allowed"
-                    />
-                  </div>
-                )}
-
-                <div>
-                  <label className="text-xs font-bold text-muted-foreground uppercase block mb-1">Display Name</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Instagram Follow Campaign"
-                    value={formName}
-                    onChange={(e) => setFormName(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="text-xs font-bold text-muted-foreground uppercase block mb-1">Description</label>
-                  <textarea
-                    rows={2}
-                    placeholder="Describe how earners complete this task type..."
-                    value={formDescription}
-                    onChange={(e) => setFormDescription(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none resize-none"
-                  />
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="text-xs font-bold text-muted-foreground uppercase block mb-1">Platform</label>
-                    <input
-                      type="text"
-                      placeholder="e.g. INSTAGRAM"
-                      value={formPlatform}
-                      onChange={(e) => setFormPlatform(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none font-mono"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="text-xs font-bold text-muted-foreground uppercase block mb-1">Sort Order</label>
-                    <input
-                      type="number"
-                      placeholder="0"
-                      value={formSortOrder}
-                      onChange={(e) => setFormSortOrder(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="text-xs font-bold text-muted-foreground uppercase block mb-1">Default Reward (kobo)</label>
-                  <input
-                    type="number"
-                    min={1}
-                    placeholder="e.g. 5000 (₦50.00)"
-                    value={formDefaultRewardKobo}
-                    onChange={(e) => setFormDefaultRewardKobo(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none font-mono"
-                  />
-                  <p className="text-[11px] text-muted-foreground mt-1">
-                    What TaskFarm pays a worker per unit by default, in kobo. Optional — leave blank to let an external
-                    partner assign its own rate when it ingests this task type.
-                  </p>
-                </div>
-
-                <div>
-                  <label className="text-xs font-bold text-muted-foreground uppercase block mb-1">Allowed URL Domains</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. tiktok.com, vm.tiktok.com"
-                    value={formAllowedHosts}
-                    onChange={(e) => setFormAllowedHosts(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none font-mono"
-                  />
-                  <p className="text-[11px] text-muted-foreground mt-1">
-                    Comma-separated domain suffixes a task's target URL must match (always https-only, internal/local
-                    hosts always blocked). Leave blank to allow any public https URL.
-                  </p>
-                </div>
-
-                <div>
-                  <label className="text-xs font-bold text-muted-foreground uppercase block mb-1">Required Worker Platform</label>
-                  <select
-                    value={formWorkerPlatform}
-                    onChange={(e) => setFormWorkerPlatform(e.target.value as SocialPlatform | '')}
-                    className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none cursor-pointer font-mono"
-                  >
-                    <option value="">None</option>
-                    {WORKER_PLATFORMS.map((p) => (
-                      <option key={p} value={p}>{p}</option>
-                    ))}
-                  </select>
-                  <p className="text-[11px] text-muted-foreground mt-1">
-                    If set, a worker needs a VERIFIED account on this platform to accept the task.
-                  </p>
-                </div>
-
-                <div className="space-y-2 rounded-xl border border-border/40 p-3">
-                  <label className="text-xs font-bold text-muted-foreground uppercase block">Proof Requirement</label>
-                  <div className="grid grid-cols-2 gap-3">
-                    <select
-                      value={formProofKind}
-                      onChange={(e) => setFormProofKind(e.target.value as ProofRequirement['kind'])}
-                      className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none cursor-pointer font-mono"
-                    >
-                      {PROOF_KINDS.map((k) => (
-                        <option key={k} value={k}>{k}</option>
-                      ))}
-                    </select>
-                    <label className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={formProofRequired}
-                        onChange={(e) => setFormProofRequired(e.target.checked)}
-                      />
-                      Required
-                    </label>
-                  </div>
-                  <input
-                    type="text"
-                    placeholder="Label, e.g. Screenshot"
-                    value={formProofLabel}
-                    onChange={(e) => setFormProofLabel(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"
-                  />
-                  <input
-                    type="text"
-                    placeholder="Hint, e.g. Screenshot showing task completion."
-                    value={formProofHint}
-                    onChange={(e) => setFormProofHint(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"
-                  />
-                  <p className="text-[11px] text-muted-foreground">
-                    What a worker must submit as proof. Leave label and hint blank to skip setting one.
-                  </p>
-                </div>
-
-                <div>
-                  <label className="text-xs font-bold text-muted-foreground uppercase block mb-1">Rate Source</label>
-                  <select
-                    value={formRateSource}
-                    onChange={(e) => setFormRateSource(e.target.value as RateSource)}
-                    className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none cursor-pointer font-mono"
-                  >
-                    <option value="fixed">Fixed</option>
-                    <option value="sync">Sync from source</option>
-                  </select>
-                  <p className="text-[11px] text-muted-foreground mt-1">
-                    Fixed: always use the rate below. Sync: accept the rate an integration partner proposes when they
-                    send work.
-                  </p>
-                </div>
-
-                <div className="space-y-2 rounded-xl border border-border/40 p-3">
-                  <label className="text-xs font-bold text-muted-foreground uppercase block">Platform Keep</label>
-                  <div className="grid grid-cols-2 gap-3">
-                    <select
-                      value={formPlatformKeepType}
-                      onChange={(e) => setFormPlatformKeepType(e.target.value as PlatformKeepType)}
-                      className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none cursor-pointer font-mono"
-                    >
-                      <option value="percentage">Percentage</option>
-                      <option value="flat">Flat amount</option>
-                    </select>
+            <div className="pointer-events-none fixed inset-y-0 right-0 flex max-w-full pl-0 sm:pl-6">
+              <motion.div
+                initial={{ x: '100%' }}
+                animate={{ x: 0 }}
+                exit={{ x: '100%' }}
+                transition={{ type: 'spring', damping: 25, stiffness: 220 }}
+                className="pointer-events-auto w-screen max-w-full sm:max-w-xl md:max-w-2xl lg:max-w-[760px] xl:max-w-[820px] bg-card shadow-2xl flex flex-col justify-between sm:rounded-l-3xl border-l border-border/40 overflow-hidden"
+              >
+                {/* Drawer Header */}
+                <div className="px-5 sm:px-6 py-4.5 bg-muted/30 flex items-center justify-between border-b border-border/30">
+                  <div className="flex items-center gap-3">
+                    <div className="size-11 rounded-2xl bg-primary/10 text-primary font-bold text-base flex items-center justify-center shrink-0 border border-primary/20">
+                      {modalMode === 'create' ? <Plus className="size-5" /> : <Edit2 className="size-5" />}
+                    </div>
                     <div>
-                      <input
-                        type="number"
-                        min={0}
-                        max={formPlatformKeepType === 'percentage' ? 100 : undefined}
-                        placeholder="0"
-                        value={formPlatformKeepValue}
-                        onChange={(e) => setFormPlatformKeepValue(e.target.value)}
-                        className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none font-mono"
-                      />
-                      <span className="text-[10px] text-muted-foreground block mt-0.5">
-                        {formPlatformKeepType === 'percentage' ? '% kept' : 'Kobo kept per unit'}
+                      <h2 className="text-base sm:text-lg font-heading font-bold text-foreground">
+                        {modalMode === 'create' ? 'Add Task Type' : `Edit: ${formName || formCode}`}
+                      </h2>
+                      <span className="text-xs text-muted-foreground">
+                        {modalMode === 'create'
+                          ? 'Configure execution rules, worker platforms, proof requirements, and partner keep rates.'
+                          : `Manage configurations and verification criteria for ${formCode}.`}
                       </span>
                     </div>
                   </div>
-                  {formPlatformKeepType === 'flat' &&
-                    formDefaultRewardKobo.trim() &&
-                    formPlatformKeepValue.trim() &&
-                    parseInt(formPlatformKeepValue, 10) > parseInt(formDefaultRewardKobo, 10) && (
-                      <p className="text-[11px] font-bold text-amber-600 dark:text-amber-400">
-                        Warning: the flat kobo amount kept ({formPlatformKeepValue}) exceeds the default reward (
-                        {formDefaultRewardKobo}). The backend will reject this.
-                      </p>
-                    )}
-                  <p className="text-[11px] text-muted-foreground">
-                    How much TaskFarm keeps from each unit's reward before paying the worker — the rest goes to the
-                    worker automatically. Only applies to tasks sourced from an integration partner; TaskFarm's own
-                    posted tasks are unaffected.
-                  </p>
+                  <button
+                    onClick={closeModal}
+                    className="p-2 text-muted-foreground hover:text-foreground rounded-xl hover:bg-muted transition-all border-none shrink-0 cursor-pointer"
+                  >
+                    <X className="size-5" />
+                  </button>
                 </div>
 
-                {formError && <div className="text-xs font-bold text-rose-500">{formError}</div>}
+                {/* Form Contents */}
+                <form id="task-type-form" onSubmit={handleSubmit} className="flex-1 overflow-y-auto px-4 sm:px-6 py-6 space-y-6">
+                  {/* Section 1: Basic Information */}
+                  <div className="space-y-4">
+                    <div className="flex items-center gap-2 pb-1 border-b border-border/20">
+                      <Layers className="size-4 text-primary" />
+                      <h3 className="text-xs font-bold text-foreground uppercase tracking-wider">General Information</h3>
+                    </div>
 
-                <div className="flex gap-2 pt-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      {modalMode === 'create' ? (
+                        <div>
+                          <label className="text-xs font-bold text-muted-foreground uppercase block mb-1">
+                            Task Type Code <span className="text-rose-500">*</span>
+                          </label>
+                          <input
+                            type="text"
+                            placeholder="e.g. TIKTOK_LIKE"
+                            value={formCode}
+                            onChange={(e) => setFormCode(e.target.value.toUpperCase())}
+                            className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none font-mono tracking-wider"
+                          />
+                          <p className="text-[11px] text-muted-foreground mt-1">
+                            Uppercase letters, digits, & underscores starting with a letter.
+                          </p>
+                        </div>
+                      ) : (
+                        <div>
+                          <div className="flex items-center justify-between mb-1">
+                            <label className="text-xs font-bold text-muted-foreground uppercase block">Task Type Code</label>
+                            <span className="flex items-center gap-1 text-[10px] font-semibold text-muted-foreground bg-muted/60 px-2 py-0.5 rounded-md">
+                              <Lock className="size-2.5" /> Immutable
+                            </span>
+                          </div>
+                          <input
+                            type="text"
+                            disabled
+                            value={formCode}
+                            className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/20 text-muted-foreground border-none font-mono cursor-not-allowed tracking-wider"
+                          />
+                        </div>
+                      )}
+
+                      <div>
+                        <label className="text-xs font-bold text-muted-foreground uppercase block mb-1">
+                          Display Name <span className="text-rose-500">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="e.g. Instagram Follow Campaign"
+                          value={formName}
+                          onChange={(e) => setFormName(e.target.value)}
+                          className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"
+                        />
+                        <p className="text-[11px] text-muted-foreground mt-1">
+                          Human-readable title shown across the admin and worker apps.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="text-xs font-bold text-muted-foreground uppercase block mb-1">Description</label>
+                      <textarea
+                        rows={2}
+                        placeholder="Describe how earners complete this task type (e.g. Like the targeted post, capture confirmation)..."
+                        value={formDescription}
+                        onChange={(e) => setFormDescription(e.target.value)}
+                        className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none resize-none"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                      <div>
+                        <label className="text-xs font-bold text-muted-foreground uppercase block mb-1">Platform Category</label>
+                        <input
+                          type="text"
+                          placeholder="e.g. INSTAGRAM"
+                          value={formPlatform}
+                          onChange={(e) => setFormPlatform(e.target.value)}
+                          className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none font-mono"
+                        />
+                        <p className="text-[10px] text-muted-foreground mt-1">Grouping tag in reports.</p>
+                      </div>
+
+                      <div>
+                        <label className="text-xs font-bold text-muted-foreground uppercase block mb-1">Icon Identifier</label>
+                        <input
+                          type="text"
+                          placeholder="e.g. instagram or tag"
+                          value={formIcon}
+                          onChange={(e) => setFormIcon(e.target.value)}
+                          className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none font-mono"
+                        />
+                        <p className="text-[10px] text-muted-foreground mt-1">Optional icon name/symbol.</p>
+                      </div>
+
+                      <div>
+                        <label className="text-xs font-bold text-muted-foreground uppercase block mb-1">Sort Order</label>
+                        <input
+                          type="number"
+                          placeholder="0"
+                          value={formSortOrder}
+                          onChange={(e) => setFormSortOrder(e.target.value)}
+                          className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"
+                        />
+                        <p className="text-[10px] text-muted-foreground mt-1">Position in selection menus.</p>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Section 2: Worker Platform & Proof Requirements */}
+                  <div className="space-y-4">
+                    <div className="flex items-center gap-2 pb-1 border-b border-border/20">
+                      <ShieldCheck className="size-4 text-primary" />
+                      <h3 className="text-xs font-bold text-foreground uppercase tracking-wider">Worker Verification & Proof Requirements</h3>
+                    </div>
+
+                    <div>
+                      <label className="text-xs font-bold text-muted-foreground uppercase block mb-1">Required Linked Social Account</label>
+                      <select
+                        value={formWorkerPlatform}
+                        onChange={(e) => setFormWorkerPlatform(e.target.value as SocialPlatform | '')}
+                        className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none cursor-pointer font-mono"
+                      >
+                        <option value="">None (Any worker can accept)</option>
+                        {WORKER_PLATFORMS.map((p) => (
+                          <option key={p} value={p}>
+                            {p} (Requires Verified Profile)
+                          </option>
+                        ))}
+                      </select>
+                      <p className="text-[11px] text-muted-foreground mt-1">
+                        If selected, earners must have an active, verified social connection on this platform before claiming tasks.
+                      </p>
+                    </div>
+
+                    {/* Proof Configuration Card */}
+                    <div className="bg-muted/20 p-4 sm:p-5 rounded-2xl border border-border/30 space-y-4">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <FileCheck className="size-4 text-primary" />
+                          <span className="text-xs font-bold text-foreground uppercase tracking-wider">Submission Proof Requirements</span>
+                        </div>
+                        <label className="flex items-center gap-2 text-xs font-bold text-foreground cursor-pointer select-none bg-card px-3 py-1.5 rounded-xl border border-border/40 shadow-xs">
+                          <input
+                            type="checkbox"
+                            checked={formProofRequired}
+                            onChange={(e) => setFormProofRequired(e.target.checked)}
+                            className="rounded text-primary focus:ring-primary/40 size-3.5"
+                          />
+                          Proof Mandatory
+                        </label>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div className="sm:col-span-1">
+                          <label className="text-[11px] font-bold text-muted-foreground uppercase block mb-1">Proof Type</label>
+                          <select
+                            value={formProofKind}
+                            onChange={(e) => setFormProofKind(e.target.value as ProofRequirement['kind'])}
+                            className="w-full px-3.5 py-2 rounded-xl text-sm bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border border-border/30 cursor-pointer font-mono"
+                          >
+                            {PROOF_KINDS.map((k) => (
+                              <option key={k} value={k}>
+                                {k}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div className="sm:col-span-2">
+                          <label className="text-[11px] font-bold text-muted-foreground uppercase block mb-1">Proof Field Label</label>
+                          <input
+                            type="text"
+                            placeholder="e.g. Screenshot of Follow Action"
+                            value={formProofLabel}
+                            onChange={(e) => setFormProofLabel(e.target.value)}
+                            className="w-full px-3.5 py-2 rounded-xl text-sm bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border border-border/30"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="text-[11px] font-bold text-muted-foreground uppercase block mb-1">Earner Instruction / Hint</label>
+                        <input
+                          type="text"
+                          placeholder="e.g. Ensure your username and following status are clearly visible in the screenshot."
+                          value={formProofHint}
+                          onChange={(e) => setFormProofHint(e.target.value)}
+                          className="w-full px-3.5 py-2 rounded-xl text-sm bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border border-border/30"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Section 3: Payout & Revenue Share Economics */}
+                  <div className="space-y-4">
+                    <div className="flex items-center gap-2 pb-1 border-b border-border/20">
+                      <Coins className="size-4 text-primary" />
+                      <h3 className="text-xs font-bold text-foreground uppercase tracking-wider">Default Payout & Revenue Share</h3>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div>
+                        <div className="flex items-center justify-between mb-1">
+                          <label className="text-xs font-bold text-muted-foreground uppercase block">Default Reward (kobo)</label>
+                          {formDefaultRewardKobo.trim() && !isNaN(Number(formDefaultRewardKobo)) && (
+                            <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 font-mono bg-emerald-500/10 px-2 py-0.5 rounded-md">
+                              ₦{(Number(formDefaultRewardKobo) / 100).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            </span>
+                          )}
+                        </div>
+                        <input
+                          type="number"
+                          min={1}
+                          placeholder="e.g. 5000 (₦50.00)"
+                          value={formDefaultRewardKobo}
+                          onChange={(e) => setFormDefaultRewardKobo(e.target.value)}
+                          className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none font-mono"
+                        />
+                        <p className="text-[11px] text-muted-foreground mt-1">
+                          Default payout to worker per verified completion. Leave blank to let external partner supply rate.
+                        </p>
+                      </div>
+
+                      <div>
+                        <label className="text-xs font-bold text-muted-foreground uppercase block mb-1">Rate Source Strategy</label>
+                        <select
+                          value={formRateSource}
+                          onChange={(e) => setFormRateSource(e.target.value as RateSource)}
+                          className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none cursor-pointer font-mono"
+                        >
+                          <option value="fixed">Fixed (Always enforce admin default reward)</option>
+                          <option value="sync">Sync from Source (Accept rate passed by partner API)</option>
+                        </select>
+                        <p className="text-[11px] text-muted-foreground mt-1">
+                          Determines whether incoming partner campaigns respect their dynamic budget or this fixed rate.
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Platform Keep Card */}
+                    <div className="bg-muted/20 p-4 sm:p-5 rounded-2xl border border-border/30 space-y-4">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-foreground uppercase tracking-wider">Partner Fee / Platform Keep</span>
+                        <span className="text-[11px] text-muted-foreground">Applies only to external partner jobs</span>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="text-[11px] font-bold text-muted-foreground uppercase block mb-1">Keep Calculation</label>
+                          <select
+                            value={formPlatformKeepType}
+                            onChange={(e) => setFormPlatformKeepType(e.target.value as PlatformKeepType)}
+                            className="w-full px-3.5 py-2 rounded-xl text-sm bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border border-border/30 cursor-pointer font-mono"
+                          >
+                            <option value="percentage">Percentage of Total Gross</option>
+                            <option value="flat">Flat Kobo Amount Per Unit</option>
+                          </select>
+                        </div>
+
+                        <div>
+                          <label className="text-[11px] font-bold text-muted-foreground uppercase block mb-1">
+                            {formPlatformKeepType === 'percentage' ? 'Keep Percentage (%)' : 'Keep Flat Amount (kobo)'}
+                          </label>
+                          <div className="relative">
+                            <input
+                              type="number"
+                              min={0}
+                              max={formPlatformKeepType === 'percentage' ? 100 : undefined}
+                              placeholder="0"
+                              value={formPlatformKeepValue}
+                              onChange={(e) => setFormPlatformKeepValue(e.target.value)}
+                              className="w-full px-3.5 py-2 rounded-xl text-sm bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border border-border/30 font-mono pr-12"
+                            />
+                            <span className="absolute right-3 top-2 text-xs font-bold text-muted-foreground font-mono">
+                              {formPlatformKeepType === 'percentage' ? '%' : 'kobo'}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      {formPlatformKeepType === 'flat' &&
+                        formDefaultRewardKobo.trim() &&
+                        formPlatformKeepValue.trim() &&
+                        parseInt(formPlatformKeepValue, 10) > parseInt(formDefaultRewardKobo, 10) && (
+                          <div className="flex items-center gap-2 p-3 bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-400 rounded-xl text-xs font-semibold">
+                            <AlertCircle className="size-4 shrink-0" />
+                            <span>Warning: Flat keep amount ({formPlatformKeepValue} kobo) exceeds default reward ({formDefaultRewardKobo} kobo).</span>
+                          </div>
+                        )}
+                    </div>
+                  </div>
+
+                  {/* Section 4: Security & Host URL Restrictions */}
+                  <div className="space-y-4">
+                    <div className="flex items-center gap-2 pb-1 border-b border-border/20">
+                      <Globe className="size-4 text-primary" />
+                      <h3 className="text-xs font-bold text-foreground uppercase tracking-wider">Domain & Security Filters</h3>
+                    </div>
+
+                    <div>
+                      <label className="text-xs font-bold text-muted-foreground uppercase block mb-1">Allowed Target URL Domains</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. instagram.com, instagr.am, threads.net"
+                        value={formAllowedHosts}
+                        onChange={(e) => setFormAllowedHosts(e.target.value)}
+                        className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none font-mono"
+                      />
+                      <p className="text-[11px] text-muted-foreground mt-1">
+                        Comma-separated domain suffixes that task target links must match. Local and non-HTTPS hosts are always blocked automatically. Leave empty to allow any public HTTPS URL.
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Form Error Message */}
+                  {formError && (
+                    <div className="flex items-center gap-2.5 p-3.5 bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 rounded-2xl text-xs font-semibold">
+                      <AlertCircle className="size-4 shrink-0" />
+                      <span>{formError}</span>
+                    </div>
+                  )}
+                </form>
+
+                {/* Drawer Sticky Footer Actions */}
+                <div className="px-5 sm:px-6 py-4 bg-muted/30 border-t border-border/30 flex items-center gap-3">
                   <button
                     type="button"
                     onClick={closeModal}
-                    className="flex-1 bg-muted hover:bg-muted/80 text-foreground text-xs font-bold py-2.5 rounded-xl border-none cursor-pointer"
+                    className="flex-1 sm:flex-initial sm:min-w-[120px] bg-muted hover:bg-muted/80 text-foreground text-xs sm:text-sm font-bold py-2.5 px-4 rounded-xl border-none cursor-pointer transition-all text-center"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
+                    form="task-type-form"
                     disabled={formBusy}
-                    className="flex-1 bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold py-2.5 rounded-xl shadow-xs border-none cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-40"
+                    className="flex-1 bg-primary hover:bg-primary/90 text-primary-foreground text-xs sm:text-sm font-bold py-2.5 px-5 rounded-xl shadow-xs transition-all cursor-pointer border-none flex items-center justify-center gap-2 disabled:opacity-40"
                   >
-                    {formBusy && <Loader2 className="size-3.5 animate-spin" />}
-                    Save Task Type
+                    {formBusy ? (
+                      <>
+                        <Loader2 className="size-4 animate-spin" />
+                        Saving...
+                      </>
+                    ) : (
+                      <>
+                        {modalMode === 'create' ? <Plus className="size-4" /> : <Edit2 className="size-4" />}
+                        {modalMode === 'create' ? 'Create Task Type' : 'Save Changes'}
+                      </>
+                    )}
                   </button>
                 </div>
-              </form>
-            </motion.div>
+              </motion.div>
+            </div>
           </div>
         )}
       </AnimatePresence>
+
+      {deleteTarget && (
+        <ConfirmDeleteModal
+          title="Delete Task Type"
+          itemName={deleteTarget.name}
+          onConfirm={() => taskTypeApi.delete(deleteTarget.uuid)}
+          onClose={() => setDeleteTarget(null)}
+          onDeleted={handleDeleted}
+        />
+      )}
     </div>
   );
 }

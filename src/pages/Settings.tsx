@@ -3,7 +3,6 @@ import {
   Settings as SettingsIcon,
   Check,
   Loader2,
-  Shield,
   CreditCard,
   Zap,
   CheckCircle2,
@@ -33,12 +32,11 @@ export default function Settings({ onAddAuditLog }: SettingsProps) {
   const [error, setError] = useState<string | null>(null);
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const [savedKey, setSavedKey] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<'General' | 'Security' | 'Payouts' | 'TaskRules' | 'KillSwitches'>('General');
+  const [activeTab, setActiveTab] = useState<'General' | 'Payouts' | 'TaskRules' | 'KillSwitches'>('General');
 
   // Form states
   const [minWithdrawal, setMinWithdrawal] = useState('1000');
   const [maxWithdrawal, setMaxWithdrawal] = useState('500000');
-  const [kycThreshold, setKycThreshold] = useState('50000');
   const [autoApproveLimit, setAutoApproveLimit] = useState('500');
 
   // PocketFi credentials — inputs always start blank; typing a value + Save
@@ -65,7 +63,6 @@ export default function Settings({ onAddAuditLog }: SettingsProps) {
         setKillSwitches(switches);
         if (byKey['withdrawal.min_amount_kobo']) setMinWithdrawal(String(Number(byKey['withdrawal.min_amount_kobo'].value) / 100));
         if (byKey['withdrawal.max_amount_kobo']) setMaxWithdrawal(String(Number(byKey['withdrawal.max_amount_kobo'].value) / 100));
-        if (byKey['withdrawal.kyc_threshold_kobo']) setKycThreshold(String(Number(byKey['withdrawal.kyc_threshold_kobo'].value) / 100));
         if (byKey['task.auto_approve_max_reward_kobo']) setAutoApproveLimit(String(Number(byKey['task.auto_approve_max_reward_kobo'].value) / 100));
 
         const tiers = byKey['withdrawal.fee_tiers']?.value as { max_amount_kobo: number | null; fee_kobo: number }[] | undefined;
@@ -198,18 +195,6 @@ export default function Settings({ onAddAuditLog }: SettingsProps) {
         </div>
 
         <div className="bg-card rounded-2xl p-4 sm:p-5 shadow-sm border border-border/40 flex items-center gap-3.5 transition-all hover:shadow-md">
-          <div className="size-11 rounded-2xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
-            <Shield className="size-5" />
-          </div>
-          <div className="min-w-0">
-            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">KYC Trigger</span>
-            <span className="text-xl sm:text-2xl font-bold font-mono text-amber-600 dark:text-amber-400 leading-tight">
-              ₦{kycThreshold}
-            </span>
-          </div>
-        </div>
-
-        <div className="bg-card rounded-2xl p-4 sm:p-5 shadow-sm border border-border/40 flex items-center gap-3.5 transition-all hover:shadow-md">
           <div className="size-11 rounded-2xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
             <Lock className="size-5" />
           </div>
@@ -242,15 +227,6 @@ export default function Settings({ onAddAuditLog }: SettingsProps) {
           >
             <CreditCard className="size-4 text-emerald-500" />
             Payouts & Gateways
-          </button>
-          <button
-            onClick={() => setActiveTab('Security')}
-            className={`px-4 py-2 rounded-lg transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
-              activeTab === 'Security' ? 'bg-card text-foreground shadow-xs font-bold' : 'text-muted-foreground hover:text-foreground'
-            }`}
-          >
-            <Shield className="size-4 text-amber-500" />
-            Security & KYC
           </button>
           <button
             onClick={() => setActiveTab('TaskRules')}
@@ -497,46 +473,6 @@ export default function Settings({ onAddAuditLog }: SettingsProps) {
                       }`}
                     />
                   )}
-                </button>
-              </div>
-            </div>
-          )}
-
-          {activeTab === 'Security' && (
-            <div className="bg-card rounded-2xl p-6 sm:p-7 shadow-sm border border-border/40 space-y-6">
-              <div className="flex items-center justify-between border-b border-border/30 pb-4">
-                <h2 className="text-base font-heading font-bold text-foreground flex items-center gap-2">
-                  <Shield className="size-5 text-amber-500" /> Security & Identity Verification Thresholds
-                </h2>
-                {savedKey === 'withdrawal.kyc_threshold_kobo' && (
-                  <span className="bg-emerald-50 text-emerald-600 text-xs font-bold px-3 py-1 rounded-full flex items-center gap-1 border border-emerald-200">
-                    <CheckCircle2 className="size-3.5" /> Saved
-                  </span>
-                )}
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-muted-foreground uppercase block">Cumulative KYC Requirement Threshold (₦)</label>
-                <input
-                  type="number"
-                  value={kycThreshold}
-                  onChange={(e) => setKycThreshold(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground border-none font-mono font-bold"
-                />
-                <p className="text-[11px] text-muted-foreground">
-                  Earners exceeding this lifetime withdrawal total must complete identity verification before further payouts.
-                </p>
-              </div>
-
-              <div className="pt-2 flex justify-end">
-                <button
-                  type="button"
-                  disabled={savingKey === 'withdrawal.kyc_threshold_kobo'}
-                  onClick={() => handleSaveSetting('withdrawal.kyc_threshold_kobo', Math.round(parseFloat(kycThreshold) * 100), 'integer')}
-                  className="bg-primary hover:bg-primary/90 text-primary-foreground text-xs sm:text-sm font-bold px-6 py-2.5 rounded-xl shadow-xs transition-all cursor-pointer border-none flex items-center gap-2 disabled:opacity-40"
-                >
-                  {savingKey === 'withdrawal.kyc_threshold_kobo' ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}
-                  Save Security Policy
                 </button>
               </div>
             </div>

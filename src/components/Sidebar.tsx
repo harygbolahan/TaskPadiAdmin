@@ -6,10 +6,9 @@ import {
   ChevronLeft, 
   ChevronRight, 
   ChevronDown, 
-  Activity, 
-  Users, 
-  Shield, 
-  Sliders, 
+  Activity,
+  Users,
+  Sliders,
   CheckSquare, 
   FolderOpen, 
   ClipboardList, 
@@ -107,7 +106,6 @@ export default function Sidebar({
       items: [
         { name: 'Dashboard', tabName: 'Dashboard', icon: Activity },
         { name: 'Workers', tabName: 'Workers', icon: Users },
-        { name: 'Worker Verification', tabName: 'Worker Verification', icon: Shield },
         // { name: 'Worker Groups', tabName: 'Worker Groups', icon: Sliders },
       ]
     },

@@ -317,6 +317,24 @@ function resendPasswordReset(uuid: string): Promise<{ sent: true }> {
   return apiRequest<{ sent: true }>(`/admin/workers/${uuid}/resend-password-reset`, { method: "POST" })
 }
 
+export interface UpdateWorkerProfilePayload {
+  first_name?: string
+  last_name?: string
+  email?: string
+  phone?: string | null
+  state?: string | null
+  gender?: string | null
+  date_of_birth?: string | null
+}
+
+function updateProfile(uuid: string, payload: UpdateWorkerProfilePayload): Promise<WorkerDetail> {
+  return apiRequest<WorkerDetail>(`/admin/workers/${uuid}`, { method: "PUT", body: payload })
+}
+
+function resetPasswordManual(uuid: string): Promise<{ password: string }> {
+  return apiRequest<{ password: string }>(`/admin/workers/${uuid}/reset-password`, { method: "POST" })
+}
+
 export const workerApi = {
   list,
   show,
@@ -338,4 +356,6 @@ export const workerApi = {
   overrideBankMismatch,
   resendVerification,
   resendPasswordReset,
+  updateProfile,
+  resetPasswordManual,
 }

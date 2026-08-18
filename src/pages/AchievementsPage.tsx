@@ -31,7 +31,6 @@ const METRIC_OPTIONS: { value: AchievementMetric; label: string }[] = [
   { value: 'APPROVAL_RATE', label: 'Approval rate (%)' },
   { value: 'LEADERBOARD_RANK', label: 'Leaderboard rank (lower is better)' },
   { value: 'TASKS_PER_DAY', label: 'Tasks completed in a single day' },
-  { value: 'IDENTITY_VERIFIED', label: 'Identity verified (KYC)' },
 ];
 
 const MILESTONE_METRIC_OPTIONS: { value: MilestoneMetric; label: string }[] = [

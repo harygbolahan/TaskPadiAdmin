@@ -5,6 +5,7 @@ import {
   Edit2,
   Ban,
   RotateCcw,
+  Trash2,
   Loader2,
   X,
   LayoutGrid,
@@ -30,6 +31,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import type { AuditLog } from '../types/admin';
 import { ApiError } from '../lib/apiClient';
 import { taskCategoryApi, type TaskCategory } from '../lib/api/taskCategory';
+import { ConfirmDeleteModal } from '../components/ConfirmDeleteModal';
 
 interface TaskCategoriesProps {
   onAddAuditLog: (log: AuditLog) => void;
@@ -171,6 +173,7 @@ export default function TaskCategories({ onAddAuditLog }: TaskCategoriesProps) {
   const [actionBusyUuid, setActionBusyUuid] = useState<string | null>(null);
   const [actionMessage, setActionMessage] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
+  const [deleteTarget, setDeleteTarget] = useState<TaskCategory | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -300,6 +303,23 @@ export default function TaskCategories({ onAddAuditLog }: TaskCategoriesProps) {
       setActionBusyUuid(null);
       setTimeout(() => setActionMessage(''), 3500);
     }
+  }
+
+  function handleDeleted() {
+    if (deleteTarget) {
+      setActionMessage(`Category "${deleteTarget.name}" deleted.`);
+      onAddAuditLog({
+        id: `AUD-${Math.floor(1000 + Math.random() * 9000)}`,
+        action: 'Delete Task Category',
+        details: `Deleted category "${deleteTarget.name}" (${deleteTarget.uuid}).`,
+        adminName: 'Super Admin',
+        timestamp: new Date().toISOString(),
+        status: 'Warning',
+      });
+    }
+    setDeleteTarget(null);
+    setRefreshKey((k) => k + 1);
+    setTimeout(() => setActionMessage(''), 3500);
   }
 
   const filteredCategories = useMemo(() => {
@@ -507,24 +527,34 @@ export default function TaskCategories({ onAddAuditLog }: TaskCategoriesProps) {
                       Edit
                     </button>
 
-                    <button
-                      onClick={() => void handleToggleActive(cat)}
-                      disabled={actionBusyUuid === cat.uuid}
-                      className={`font-bold rounded-xl text-xs px-3 py-1.5 transition-all cursor-pointer flex items-center gap-1.5 disabled:opacity-40 border ${
-                        cat.is_active
-                          ? 'bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 border-rose-500/20'
-                          : 'bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
-                      }`}
-                    >
-                      {actionBusyUuid === cat.uuid ? (
-                        <Loader2 className="size-3.5 animate-spin" />
-                      ) : cat.is_active ? (
-                        <Ban className="size-3.5" />
-                      ) : (
-                        <RotateCcw className="size-3.5" />
-                      )}
-                      {cat.is_active ? 'Disable' : 'Enable'}
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={() => void handleToggleActive(cat)}
+                        disabled={actionBusyUuid === cat.uuid}
+                        className={`font-bold rounded-xl text-xs px-3 py-1.5 transition-all cursor-pointer flex items-center gap-1.5 disabled:opacity-40 border ${
+                          cat.is_active
+                            ? 'bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 border-rose-500/20'
+                            : 'bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
+                        }`}
+                      >
+                        {actionBusyUuid === cat.uuid ? (
+                          <Loader2 className="size-3.5 animate-spin" />
+                        ) : cat.is_active ? (
+                          <Ban className="size-3.5" />
+                        ) : (
+                          <RotateCcw className="size-3.5" />
+                        )}
+                        {cat.is_active ? 'Disable' : 'Enable'}
+                      </button>
+
+                      <button
+                        onClick={() => setDeleteTarget(cat)}
+                        className="bg-card hover:bg-rose-500/10 hover:text-rose-500 text-muted-foreground font-bold rounded-xl text-xs px-2.5 py-1.5 border border-border/50 hover:border-rose-500/20 transition-all cursor-pointer"
+                        title="Delete category"
+                      >
+                        <Trash2 className="size-3.5" />
+                      </button>
+                    </div>
                   </div>
                 </motion.div>
               ))
@@ -592,6 +622,13 @@ export default function TaskCategories({ onAddAuditLog }: TaskCategoriesProps) {
                             className="bg-muted hover:bg-muted/80 text-foreground font-bold rounded-lg text-xs px-2.5 py-1 transition-all cursor-pointer"
                           >
                             {cat.is_active ? 'Disable' : 'Enable'}
+                          </button>
+                          <button
+                            onClick={() => setDeleteTarget(cat)}
+                            className="bg-muted hover:bg-rose-500/10 hover:text-rose-500 text-foreground font-bold rounded-lg text-xs px-2.5 py-1 transition-all cursor-pointer"
+                            title="Delete category"
+                          >
+                            <Trash2 className="size-3.5" />
                           </button>
                         </div>
                       </td>
@@ -724,6 +761,16 @@ export default function TaskCategories({ onAddAuditLog }: TaskCategoriesProps) {
           </div>
         )}
       </AnimatePresence>
+
+      {deleteTarget && (
+        <ConfirmDeleteModal
+          title="Delete Task Category"
+          itemName={deleteTarget.name}
+          onConfirm={() => taskCategoryApi.delete(deleteTarget.uuid)}
+          onClose={() => setDeleteTarget(null)}
+          onDeleted={handleDeleted}
+        />
+      )}
     </div>
   );
 }

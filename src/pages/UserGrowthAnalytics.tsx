@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import {
   Users,
   UserPlus,
-  ShieldCheck,
   Zap,
   Landmark,
   Repeat,
@@ -14,7 +13,6 @@ import TrendChart from '../components/TrendChart';
 import { ApiError } from '../lib/apiClient';
 import { reportApi, type WorkerGrowthReport } from '../lib/api/report';
 import { workerApi, type WorkerListItem } from '../lib/api/worker';
-import { kycApi } from '../lib/api/kyc';
 
 function errorMessage(err: unknown): string {
   if (err instanceof ApiError) return err.message;
@@ -25,11 +23,6 @@ function isoDaysAgo(days: number): string {
   const d = new Date();
   d.setDate(d.getDate() - days);
   return d.toISOString().slice(0, 10);
-}
-
-function metaTotal(meta: Record<string, unknown>): number {
-  const pagination = meta.pagination as Record<string, unknown> | undefined;
-  return typeof pagination?.total === 'number' ? pagination.total : 0;
 }
 
 const SAMPLE_SIZE = 100;
@@ -48,8 +41,6 @@ export default function UserGrowthAnalytics() {
   const [dateTo, setDateTo] = useState(isoDaysAgo(0));
 
   const [growth, setGrowth] = useState<WorkerGrowthReport | null>(null);
-  const [totalWorkers, setTotalWorkers] = useState(0);
-  const [kycApproved, setKycApproved] = useState(0);
   const [sample, setSample] = useState<WorkerListItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -60,17 +51,13 @@ export default function UserGrowthAnalytics() {
       setLoading(true);
       setError('');
       try {
-        const [growthResult, totalResult, sampleResult, kycResult] = await Promise.all([
+        const [growthResult, sampleResult] = await Promise.all([
           reportApi.view('worker_growth', { date_from: dateFrom, date_to: dateTo }),
-          workerApi.list({ per_page: 1 }),
           workerApi.list({ registered_from: dateFrom, registered_to: dateTo, sort: '-created_at', per_page: SAMPLE_SIZE }),
-          kycApi.list({ status: 'APPROVED', page: 1 }),
         ]);
         if (cancelled) return;
         setGrowth(growthResult);
-        setTotalWorkers(totalResult.pageInfo?.total ?? 0);
         setSample(sampleResult.data);
-        setKycApproved(metaTotal(kycResult.meta));
       } catch (err) {
         if (!cancelled) setError(errorMessage(err));
       } finally {
@@ -80,8 +67,6 @@ export default function UserGrowthAnalytics() {
     void load();
     return () => { cancelled = true; };
   }, [dateFrom, dateTo]);
-
-  const kycRate = totalWorkers > 0 ? (kycApproved / totalWorkers) * 100 : 0;
 
   // Daily signup bucketing over the bounded recent sample (no per-day signup endpoint exists).
   const dayBuckets = new Map<string, number>();
@@ -177,18 +162,6 @@ export default function UserGrowthAnalytics() {
               </div>
             </motion.div>
           </div>
-
-          {/* KYC banner */}
-          <motion.div variants={itemVariants} className="bg-card rounded-xl sm:rounded-2xl p-4 sm:p-5 shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border border-border/40">
-            <div className="flex items-center gap-3">
-              <div className="p-2 sm:p-2.5 rounded-lg sm:rounded-xl bg-emerald-500/10 text-emerald-500 shrink-0"><ShieldCheck className="size-4 sm:size-4.5" /></div>
-              <div>
-                <span className="text-xs sm:text-sm font-semibold text-foreground block">{kycApproved.toLocaleString()} of {totalWorkers.toLocaleString()} workers identity-verified (KYC)</span>
-                <span className="text-[11px] sm:text-xs text-muted-foreground">Platform-wide government ID verification coverage across all registered workers</span>
-              </div>
-            </div>
-            <span className="text-xl sm:text-2xl font-bold font-heading text-emerald-600 dark:text-emerald-400 shrink-0 self-end sm:self-auto">{kycRate.toFixed(1)}%</span>
-          </motion.div>
 
           {/* Trend + distributions */}
           <div className="grid grid-cols-1 lg:grid-cols-5 gap-4 sm:gap-6">

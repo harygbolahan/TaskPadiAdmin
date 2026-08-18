@@ -45,6 +45,14 @@ type SubTab = 'sources' | 'webhooks' | 'campaigns';
 const WEBHOOK_STATUSES = ['RECEIVED', 'PROCESSED', 'FAILED', 'IGNORED'] as const;
 const CAMPAIGN_STATUSES = ['RECEIVED', 'MAPPED', 'FAILED', 'REJECTED'] as const;
 
+const SOURCE_DETAIL_TABS = [
+  { key: 'overview', label: 'Overview' },
+  { key: 'secret', label: 'Webhook Secret' },
+  { key: 'keys', label: 'API Keys' },
+  { key: 'funding', label: 'Funding History' },
+] as const;
+type SourceDetailTab = (typeof SOURCE_DETAIL_TABS)[number]['key'];
+
 function StatusPill({ status }: { status: string }) {
   const tone =
     status === 'ACTIVE' || status === 'PROCESSED' || status === 'MAPPED'
@@ -238,19 +246,43 @@ function SourcesTab() {
   );
 }
 
+const SOURCE_KINDS = [
+  { value: 'task_supplier', label: 'Task Supplier' },
+  { value: 'payout_gateway', label: 'Payout Gateway' },
+] as const;
+
+const API_KEY_ABILITIES = [
+  { value: 'campaigns:create', label: 'Create Campaigns' },
+  { value: 'reports:read', label: 'Read Campaign Reports' },
+  { value: 'rates:read', label: 'Read Rates' },
+  { value: 'fundings:create', label: 'Create Fundings' },
+  { value: 'task-types:manage', label: 'Manage Task Types' },
+] as const;
+
+function deriveSourceCode(name: string): string {
+  return name.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+}
+
 function CreateSourceModal({ onClose, onCreated }: { onClose: () => void; onCreated: () => void }) {
-  const [code, setCode] = useState('');
   const [name, setName] = useState('');
-  const [kind, setKind] = useState('');
+  const [code, setCode] = useState('');
+  const [codeEditing, setCodeEditing] = useState(false);
+  const [kind, setKind] = useState<string>('');
+  const [customKind, setCustomKind] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
+  function handleNameChange(value: string) {
+    setName(value);
+    if (!codeEditing) setCode(deriveSourceCode(value));
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!code.trim() || !name.trim() || !kind.trim()) {
-      setError('Code, name, and kind are all required.');
-      return;
-    }
+    if (!name.trim()) return setError('Give it a name.');
+    if (!code.trim()) return setError('A code is required — it fills in automatically from the name.');
+    if (!kind.trim()) return setError('Choose what kind of integration this is.');
+
     setBusy(true);
     setError('');
     try {
@@ -266,45 +298,90 @@ function CreateSourceModal({ onClose, onCreated }: { onClose: () => void; onCrea
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden">
       <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-xs" onClick={onClose} />
-      <div className="bg-card rounded-2xl shadow-xl w-full max-w-md p-6 relative z-10 mx-4">
+      <div className="bg-card rounded-2xl shadow-xl w-full max-w-sm p-6 relative z-10 mx-4">
         <h3 className="text-base font-heading font-semibold text-foreground flex items-center gap-2 mb-1">
           <Globe className="size-5 text-primary" />
           Add Integration Source
         </h3>
         <p className="text-sm text-muted-foreground mb-4">
-          Register a new external system that can send task-supply campaigns or webhooks.
+          Register an external system that can send task-supply campaigns or webhooks.
         </p>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-1">
-            <label className="text-xs font-bold text-muted-foreground uppercase">Code</label>
-            <input
-              type="text"
-              placeholder="e.g. PAYSTACK"
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
-              className="w-full border-none p-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 font-mono uppercase"
-            />
-          </div>
-          <div className="space-y-1">
             <label className="text-xs font-bold text-muted-foreground uppercase">Name</label>
             <input
+              autoFocus
               type="text"
               placeholder="e.g. Paystack Payout Gateway"
               value={name}
-              onChange={(e) => setName(e.target.value)}
+              onChange={(e) => handleNameChange(e.target.value)}
               className="w-full border-none p-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45"
             />
           </div>
-          <div className="space-y-1">
-            <label className="text-xs font-bold text-muted-foreground uppercase">Kind</label>
-            <input
-              type="text"
-              placeholder="e.g. payout_gateway, task_supplier"
-              value={kind}
-              onChange={(e) => setKind(e.target.value)}
-              className="w-full border-none p-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 font-mono"
-            />
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-bold text-muted-foreground uppercase">Type</label>
+            <div className="flex flex-wrap gap-1.5">
+              {SOURCE_KINDS.map((k) => (
+                <button
+                  key={k.value}
+                  type="button"
+                  onClick={() => { setKind(k.value); setCustomKind(false); }}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-all cursor-pointer ${
+                    !customKind && kind === k.value
+                      ? 'bg-primary/10 border-primary text-primary'
+                      : 'bg-muted/40 hover:bg-muted border-border/40 text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  {k.label}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => { setCustomKind(true); setKind(''); }}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-all cursor-pointer ${
+                  customKind
+                    ? 'bg-primary/10 border-primary text-primary'
+                    : 'bg-muted/40 hover:bg-muted border-border/40 text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                Other
+              </button>
+            </div>
+            {customKind && (
+              <input
+                type="text"
+                placeholder="custom_kind_key"
+                value={kind}
+                onChange={(e) => setKind(e.target.value)}
+                className="w-full border-none p-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 font-mono"
+              />
+            )}
           </div>
+
+          <div className="space-y-1">
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-bold text-muted-foreground uppercase">Code</label>
+              {!codeEditing && (
+                <button type="button" onClick={() => setCodeEditing(true)} className="text-[11px] font-bold text-primary hover:underline cursor-pointer border-none bg-transparent">
+                  Edit
+                </button>
+              )}
+            </div>
+            {codeEditing ? (
+              <input
+                type="text"
+                value={code}
+                onChange={(e) => setCode(e.target.value.toUpperCase())}
+                className="w-full border-none p-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 font-mono uppercase"
+              />
+            ) : (
+              <div className="w-full p-2.5 rounded-xl text-sm bg-muted/20 text-muted-foreground font-mono">
+                {code || 'Fills in from the name'}
+              </div>
+            )}
+          </div>
+
           {error && <div className="text-sm text-rose-500 font-semibold">{error}</div>}
           <div className="flex gap-2 justify-end pt-1">
             <button type="button" onClick={onClose} className="bg-card border-none hover:bg-muted text-foreground text-sm font-semibold px-4 py-2 rounded-xl transition-all cursor-pointer">
@@ -326,6 +403,7 @@ function CreateSourceModal({ onClose, onCreated }: { onClose: () => void; onCrea
 }
 
 function SourceDetailModal({ uuid, onClose, onChanged }: { uuid: string; onClose: () => void; onChanged: () => void }) {
+  const [detailTab, setDetailTab] = useState<SourceDetailTab>('overview');
   const [detail, setDetail] = useState<IntegrationSourceDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -335,7 +413,7 @@ function SourceDetailModal({ uuid, onClose, onChanged }: { uuid: string; onClose
   const [secretBusy, setSecretBusy] = useState(false);
   const [copied, setCopied] = useState(false);
 
-  const [keyAbilities, setKeyAbilities] = useState('');
+  const [keyAbilities, setKeyAbilities] = useState<string[]>([]);
   const [keyExpiresAt, setKeyExpiresAt] = useState('');
   const [keyBusy, setKeyBusy] = useState(false);
   const [keyError, setKeyError] = useState('');
@@ -439,22 +517,25 @@ function SourceDetailModal({ uuid, onClose, onChanged }: { uuid: string; onClose
     setTimeout(() => setCopied(false), 2000);
   }
 
+  function toggleKeyAbility(value: string) {
+    setKeyAbilities((prev) => (prev.includes(value) ? prev.filter((a) => a !== value) : [...prev, value]));
+  }
+
   async function issueKey(e: React.FormEvent) {
     e.preventDefault();
-    const abilities = keyAbilities.split(',').map((a) => a.trim()).filter(Boolean);
-    if (abilities.length === 0) {
-      setKeyError('Enter at least one ability (comma-separated).');
+    if (keyAbilities.length === 0) {
+      setKeyError('Select at least one ability.');
       return;
     }
     setKeyBusy(true);
     setKeyError('');
     try {
       const result = await integrationApi.issueApiKey(uuid, {
-        abilities,
+        abilities: keyAbilities,
         expires_at: keyExpiresAt || undefined,
       });
       setRevealedKey({ prefix: result.key_prefix, plaintext: result.key });
-      setKeyAbilities('');
+      setKeyAbilities([]);
       setKeyExpiresAt('');
       setRefreshKey((k) => k + 1);
       onChanged();
@@ -501,63 +582,82 @@ function SourceDetailModal({ uuid, onClose, onChanged }: { uuid: string; onClose
           <div className="text-sm text-rose-500 font-semibold">{error}</div>
         ) : detail ? (
           <div className="space-y-5">
-            <div className="bg-primary/10 border border-primary/20 rounded-xl p-4 flex items-center justify-between">
-              <div>
-                <span className="text-[10px] font-bold text-primary uppercase tracking-wider block">Funded Balance</span>
-                <span className="text-2xl font-bold font-mono text-foreground leading-tight">{formatNaira(detail.balance_kobo)}</span>
-              </div>
-              <span className="text-xs text-muted-foreground max-w-[45%] text-right">
-                Available for this source's tasks to draw escrow against.
-              </span>
+            <div className="flex bg-muted/60 p-1 rounded-xl text-xs font-semibold gap-1 w-fit">
+              {SOURCE_DETAIL_TABS.map((tab) => (
+                <button
+                  key={tab.key}
+                  onClick={() => setDetailTab(tab.key)}
+                  className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer border-none whitespace-nowrap ${
+                    detailTab === tab.key ? 'bg-card text-foreground shadow-sm font-bold' : 'text-muted-foreground hover:text-foreground bg-transparent'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
             </div>
 
-            <div className="flex items-center justify-between bg-muted/20 rounded-xl p-3.5">
-              <div className="flex items-center gap-2">
-                <StatusPill status={detail.status} />
-                <span className="text-xs text-muted-foreground">Pausing a source stops it accepting new campaigns.</span>
-              </div>
-              <button
-                onClick={() => void toggleStatus()}
-                disabled={statusBusy}
-                className="bg-card border border-border/60 hover:bg-muted text-foreground text-xs font-bold px-3 py-1.5 rounded-lg transition-all cursor-pointer disabled:opacity-40 flex items-center gap-1.5"
-              >
-                {statusBusy && <Loader2 className="size-3 animate-spin" />}
-                {detail.status === 'ACTIVE' ? 'Pause' : 'Activate'}
-              </button>
-            </div>
+            {detailTab === 'overview' && (
+              <div className="space-y-5">
+                <div className="bg-primary/10 border border-primary/20 rounded-xl p-4 flex items-center justify-between">
+                  <div>
+                    <span className="text-[10px] font-bold text-primary uppercase tracking-wider block">Funded Balance</span>
+                    <span className="text-2xl font-bold font-mono text-foreground leading-tight">{formatNaira(detail.balance_kobo)}</span>
+                  </div>
+                  <span className="text-xs text-muted-foreground max-w-[45%] text-right">
+                    Available for this source's tasks to draw escrow against.
+                  </span>
+                </div>
 
-            <div className="flex items-center justify-between bg-muted/20 rounded-xl p-3.5">
-              <div className="flex items-center gap-2">
-                <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${detail.auto_publish ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400' : 'bg-muted text-muted-foreground'}`}>
-                  {detail.auto_publish ? 'AUTO-PUBLISH ON' : 'AUTO-PUBLISH OFF'}
-                </span>
-                <span className="text-xs text-muted-foreground max-w-[60%]">
-                  {detail.auto_publish
-                    ? 'Incoming campaigns go LIVE immediately, no manual review.'
-                    : 'Incoming campaigns land as DRAFT until an admin publishes them.'}
-                </span>
-              </div>
-              <button
-                onClick={() => void toggleAutoPublish()}
-                disabled={autoPublishBusy}
-                className="bg-card border border-border/60 hover:bg-muted text-foreground text-xs font-bold px-3 py-1.5 rounded-lg transition-all cursor-pointer disabled:opacity-40 flex items-center gap-1.5"
-              >
-                {autoPublishBusy && <Loader2 className="size-3 animate-spin" />}
-                {detail.auto_publish ? 'Turn Off' : 'Turn On'}
-              </button>
-            </div>
+                <div className="flex items-center justify-between bg-muted/20 rounded-xl p-3.5">
+                  <div className="flex items-center gap-2">
+                    <StatusPill status={detail.status} />
+                    <span className="text-xs text-muted-foreground">Pausing a source stops it accepting new campaigns.</span>
+                  </div>
+                  <button
+                    onClick={() => void toggleStatus()}
+                    disabled={statusBusy}
+                    className="bg-card border border-border/60 hover:bg-muted text-foreground text-xs font-bold px-3 py-1.5 rounded-lg transition-all cursor-pointer disabled:opacity-40 flex items-center gap-1.5"
+                  >
+                    {statusBusy && <Loader2 className="size-3 animate-spin" />}
+                    {detail.status === 'ACTIVE' ? 'Pause' : 'Activate'}
+                  </button>
+                </div>
 
-            {detail.config && Object.keys(detail.config).length > 0 && (
-              <div>
-                <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider block mb-1.5">Config</span>
-                <pre className="bg-muted/20 border border-border/40 rounded-xl p-3 text-[11px] font-mono overflow-x-auto max-h-32 overflow-y-auto">
-                  {JSON.stringify(detail.config, null, 2)}
-                </pre>
+                <div className="flex items-center justify-between bg-muted/20 rounded-xl p-3.5">
+                  <div className="flex items-center gap-2">
+                    <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${detail.auto_publish ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400' : 'bg-muted text-muted-foreground'}`}>
+                      {detail.auto_publish ? 'AUTO-PUBLISH ON' : 'AUTO-PUBLISH OFF'}
+                    </span>
+                    <span className="text-xs text-muted-foreground max-w-[60%]">
+                      {detail.auto_publish
+                        ? 'Incoming campaigns go LIVE immediately, no manual review.'
+                        : 'Incoming campaigns land as DRAFT until an admin publishes them.'}
+                    </span>
+                  </div>
+                  <button
+                    onClick={() => void toggleAutoPublish()}
+                    disabled={autoPublishBusy}
+                    className="bg-card border border-border/60 hover:bg-muted text-foreground text-xs font-bold px-3 py-1.5 rounded-lg transition-all cursor-pointer disabled:opacity-40 flex items-center gap-1.5"
+                  >
+                    {autoPublishBusy && <Loader2 className="size-3 animate-spin" />}
+                    {detail.auto_publish ? 'Turn Off' : 'Turn On'}
+                  </button>
+                </div>
+
+                {detail.config && Object.keys(detail.config).length > 0 && (
+                  <div>
+                    <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider block mb-1.5">Config</span>
+                    <pre className="bg-muted/20 border border-border/40 rounded-xl p-3 text-[11px] font-mono overflow-x-auto max-h-32 overflow-y-auto">
+                      {JSON.stringify(detail.config, null, 2)}
+                    </pre>
+                  </div>
+                )}
               </div>
             )}
 
             {/* Webhook secret */}
-            <div className="border-t border-border/40 pt-4">
+            {detailTab === 'secret' && (
+              <div>
               <div className="flex items-center justify-between mb-2">
                 <span className="text-sm font-bold text-foreground">Webhook Secret</span>
                 <button
@@ -589,10 +689,12 @@ function SourceDetailModal({ uuid, onClose, onChanged }: { uuid: string; onClose
                   {detail.has_webhook_secret ? 'A secret is set. Rotating it invalidates the old one immediately.' : 'No secret set yet — this source cannot verify inbound webhook signatures.'}
                 </p>
               )}
-            </div>
+              </div>
+            )}
 
             {/* API keys */}
-            <div className="border-t border-border/40 pt-4">
+            {detailTab === 'keys' && (
+              <div>
               <span className="text-sm font-bold text-foreground block mb-2">API Keys</span>
 
               {detail.api_keys.length > 0 && (
@@ -628,34 +730,51 @@ function SourceDetailModal({ uuid, onClose, onChanged }: { uuid: string; onClose
                 </div>
               )}
 
-              <form onSubmit={issueKey} className="flex flex-col sm:flex-row gap-2">
-                <input
-                  type="text"
-                  placeholder="Abilities, comma-separated (e.g. campaigns:ingest)"
-                  value={keyAbilities}
-                  onChange={(e) => setKeyAbilities(e.target.value)}
-                  className="flex-1 border-none p-2.5 rounded-xl text-xs bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 font-mono"
-                />
-                <input
-                  type="date"
-                  value={keyExpiresAt}
-                  onChange={(e) => setKeyExpiresAt(e.target.value)}
-                  className="border-none p-2.5 rounded-xl text-xs bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45"
-                />
-                <button
-                  type="submit"
-                  disabled={keyBusy}
-                  className="bg-primary hover:bg-primary/95 text-primary-foreground text-xs font-bold px-3.5 py-2.5 rounded-xl transition-all cursor-pointer disabled:opacity-40 flex items-center justify-center gap-1.5 shrink-0"
-                >
-                  {keyBusy ? <Loader2 className="size-3.5 animate-spin" /> : <Key className="size-3.5" />}
-                  Issue Key
-                </button>
+              <form onSubmit={issueKey} className="space-y-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                  {API_KEY_ABILITIES.map((ability) => (
+                    <label
+                      key={ability.value}
+                      className={`flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-semibold border cursor-pointer transition-all ${
+                        keyAbilities.includes(ability.value)
+                          ? 'bg-primary/10 border-primary/40 text-primary'
+                          : 'bg-muted/40 hover:bg-muted border-border/40 text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={keyAbilities.includes(ability.value)}
+                        onChange={() => toggleKeyAbility(ability.value)}
+                        className="cursor-pointer accent-primary"
+                      />
+                      {ability.label}
+                    </label>
+                  ))}
+                </div>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="date"
+                    value={keyExpiresAt}
+                    onChange={(e) => setKeyExpiresAt(e.target.value)}
+                    className="flex-1 border-none p-2.5 rounded-xl text-xs bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45"
+                  />
+                  <button
+                    type="submit"
+                    disabled={keyBusy}
+                    className="bg-primary hover:bg-primary/95 text-primary-foreground text-xs font-bold px-3.5 py-2.5 rounded-xl transition-all cursor-pointer disabled:opacity-40 flex items-center justify-center gap-1.5 shrink-0"
+                  >
+                    {keyBusy ? <Loader2 className="size-3.5 animate-spin" /> : <Key className="size-3.5" />}
+                    Issue Key
+                  </button>
+                </div>
               </form>
               {keyError && <div className="text-xs text-rose-500 font-semibold mt-1.5">{keyError}</div>}
-            </div>
+              </div>
+            )}
 
             {/* Funding history */}
-            <div className="border-t border-border/40 pt-4">
+            {detailTab === 'funding' && (
+              <div>
               <span className="text-sm font-bold text-foreground block mb-2">Funding History</span>
 
               {fundingsError && <div className="text-xs text-rose-500 font-semibold mb-2">{fundingsError}</div>}
@@ -715,7 +834,8 @@ function SourceDetailModal({ uuid, onClose, onChanged }: { uuid: string; onClose
                   </div>
                 </div>
               )}
-            </div>
+              </div>
+            )}
           </div>
         ) : null}
       </div>
