@@ -35,7 +35,15 @@ interface ActivityItem {
 
 const REFRESH_INTERVAL_MS = 60_000;
 
+function isoDaysAgo(days: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() - days);
+  return d.toISOString().slice(0, 10);
+}
+
 export default function PlatformAnalytics({ setActiveTab }: PlatformAnalyticsProps) {
+  const [dateFrom, setDateFrom] = useState(isoDaysAgo(0));
+  const [dateTo, setDateTo] = useState(isoDaysAgo(0));
   const [widgets, setWidgets] = useState<DashboardWidgets | null>(null);
   const [widgetsError, setWidgetsError] = useState<string | null>(null);
   const [topWorkers, setTopWorkers] = useState<WorkerListItem[]>([]);
@@ -44,6 +52,8 @@ export default function PlatformAnalytics({ setActiveTab }: PlatformAnalyticsPro
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [now, setNow] = useState(() => Date.now());
+
+  const isCustomRange = dateFrom !== isoDaysAgo(0) || dateTo !== isoDaysAgo(0);
 
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 30_000);
@@ -57,7 +67,7 @@ export default function PlatformAnalytics({ setActiveTab }: PlatformAnalyticsPro
       setLoading(true);
       try {
         const [widgetData, topWorkersResult, recentWorkers, recentTasks, recentWithdrawals] = await Promise.all([
-          dashboardApi.all(),
+          dashboardApi.all({ date_from: dateFrom, date_to: dateTo }),
           workerApi.list({ sort: '-tasks_completed_count', per_page: 5 }),
           workerApi.list({ per_page: 5 }),
           taskApi.list({ per_page: 5 }),
@@ -116,7 +126,7 @@ export default function PlatformAnalytics({ setActiveTab }: PlatformAnalyticsPro
     load();
     const interval = setInterval(load, REFRESH_INTERVAL_MS);
     return () => { cancelled = true; clearInterval(interval); };
-  }, [refreshKey]);
+  }, [refreshKey, dateFrom, dateTo]);
 
   const timeAgo = (timestamp: string) => {
     const diffMs = now - new Date(timestamp).getTime();
@@ -149,9 +159,11 @@ export default function PlatformAnalytics({ setActiveTab }: PlatformAnalyticsPro
     visible: { opacity: 1, y: 0, transition: { duration: 0.35, ease: "easeOut" } }
   };
 
-  const sparkline = widgets?.earnings_flow.sparkline_7d ?? [];
+  const sparkline = widgets?.earnings_flow.sparkline ?? [];
   const sparklineData = sparkline.map(d => d.approved_kobo / 100);
   const sparklineLabels = sparkline.map(d => new Date(d.date).toLocaleDateString('en-NG', { month: 'short', day: 'numeric' }));
+  const sparklineTitle = isCustomRange ? 'Approved Worker Rewards (Selected Range)' : 'Approved Worker Rewards (Last 7 Days)';
+  const rangeTooWide = isCustomRange && sparklineData.length === 0 && widgets !== null;
 
   const queueDepthEntries = Object.entries(widgets?.system_health.queue_depths ?? {});
 
@@ -171,6 +183,7 @@ export default function PlatformAnalytics({ setActiveTab }: PlatformAnalyticsPro
     accent: string;
     value: string;
     detail: string;
+    isLive?: boolean;
     onClick?: () => void;
   }[] = widgets ? [
     {
@@ -180,6 +193,7 @@ export default function PlatformAnalytics({ setActiveTab }: PlatformAnalyticsPro
       accent: 'purple',
       value: `${widgets.review_queue.pending_count} pending`,
       detail: `Oldest: ${ageFromSeconds(widgets.review_queue.oldest_age_seconds)} ago · ${widgets.review_queue.sla_breaches} overdue reviews`,
+      isLive: true,
       onClick: () => setActiveTab('Task Submissions'),
     },
     {
@@ -189,15 +203,16 @@ export default function PlatformAnalytics({ setActiveTab }: PlatformAnalyticsPro
       accent: 'amber',
       value: `${widgets.withdrawal_queue.pending_count} awaiting payout`,
       detail: `Total held: ${widgets.withdrawal_queue.total_held.formatted}`,
+      isLive: true,
       onClick: () => setActiveTab('Withdrawals'),
     },
     {
       key: 'workers_today',
-      label: "Today's Worker Signups",
+      label: isCustomRange ? 'Worker Signups' : "Today's Worker Signups",
       icon: Users,
       accent: 'emerald',
       value: `${widgets.workers_today.signups} new workers`,
-      detail: `${widgets.workers_today.dau} active today · ${widgets.workers_today.verified_bank_conversions} bank-verified`,
+      detail: `${widgets.workers_today.dau} active ${isCustomRange ? 'in range' : 'today'} · ${widgets.workers_today.verified_bank_conversions} bank-verified`,
       onClick: () => setActiveTab('Workers'),
     },
     {
@@ -207,6 +222,7 @@ export default function PlatformAnalytics({ setActiveTab }: PlatformAnalyticsPro
       accent: 'blue',
       value: `${widgets.tasks_live.live_count} active`,
       detail: `${widgets.tasks_live.open_slots} open slots remaining · ${widgets.tasks_live.fill_rate}% filled`,
+      isLive: true,
       onClick: () => setActiveTab('Tasks'),
     },
     {
@@ -214,8 +230,8 @@ export default function PlatformAnalytics({ setActiveTab }: PlatformAnalyticsPro
       label: 'Payout Delivery Status',
       icon: ShieldAlert,
       accent: 'rose',
-      value: `${widgets.payout_health.failed_today} failed payouts today`,
-      detail: `${widgets.payout_health.sent_over_threshold} delayed bank payouts`,
+      value: `${widgets.payout_health.failed_today} failed payouts ${isCustomRange ? 'in range' : 'today'}`,
+      detail: `${widgets.payout_health.sent_over_threshold} delayed bank payouts (live)`,
       onClick: () => setActiveTab('Withdrawals'),
     },
     {
@@ -224,7 +240,7 @@ export default function PlatformAnalytics({ setActiveTab }: PlatformAnalyticsPro
       icon: AlertCircle,
       accent: 'rose',
       value: `${widgets.risk_alerts.new_high_or_critical_24h} high-risk alerts`,
-      detail: 'Flagged suspicious activity in last 24h',
+      detail: isCustomRange ? 'Flagged suspicious activity in selected range' : 'Flagged suspicious activity in last 24h',
       onClick: () => setActiveTab('Workers'),
     },
     {
@@ -234,10 +250,11 @@ export default function PlatformAnalytics({ setActiveTab }: PlatformAnalyticsPro
       accent: 'indigo',
       value: `${widgets.system_health.failed_jobs} failed system jobs`,
       detail: `${widgets.system_health.webhook_backlog} background tasks processing`,
+      isLive: true,
     },
     {
       key: 'earnings_today',
-      label: "Today's Worker Earnings",
+      label: isCustomRange ? 'Worker Earnings' : "Today's Worker Earnings",
       icon: DollarSign,
       accent: 'amber',
       value: widgets.earnings_flow.approved_today.formatted,
@@ -271,7 +288,12 @@ export default function PlatformAnalytics({ setActiveTab }: PlatformAnalyticsPro
             Live operational view of TaskFarm queues, worker activity, and payouts.
           </p>
         </div>
-        <div className="flex items-center gap-2.5 sm:gap-3 shrink-0 self-start sm:self-auto">
+        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 shrink-0 self-start sm:self-auto">
+          <div className="bg-muted/40 rounded-xl p-2.5 sm:p-3 flex items-center gap-2 text-xs sm:text-sm border border-border/50">
+            <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="border-none bg-card rounded-lg px-2 py-1.5 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-primary/45" />
+            <span className="text-muted-foreground">to</span>
+            <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="border-none bg-card rounded-lg px-2 py-1.5 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-primary/45" />
+          </div>
           <div className="text-[11px] sm:text-xs font-mono text-muted-foreground bg-muted/50 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-lg border border-border/50">
             {lastUpdated ? `Updated ${timeAgo(lastUpdated.toISOString())}` : loading ? 'Fetching live data…' : 'Live'}
           </div>
@@ -283,6 +305,10 @@ export default function PlatformAnalytics({ setActiveTab }: PlatformAnalyticsPro
             Refresh
           </button>
         </div>
+      </motion.div>
+
+      <motion.div variants={itemVariants} className="text-[11px] sm:text-xs text-muted-foreground -mt-2 sm:-mt-3">
+        Signups, earnings, and risk-flag tiles reflect the date range above. Queue backlogs, live task counts, and system health always show the current, live state regardless of the range.
       </motion.div>
 
       {widgetsError && (
@@ -312,7 +338,14 @@ export default function PlatformAnalytics({ setActiveTab }: PlatformAnalyticsPro
               className={`text-left bg-card rounded-xl sm:rounded-2xl p-3.5 sm:p-5 md:p-6 shadow-sm flex flex-col justify-between border border-border/40 transition-all duration-200 ${typedCard.onClick ? 'cursor-pointer hover:border-primary/40' : ''}`}
             >
               <div className="flex items-center justify-between gap-1.5">
-                <span className="text-[10px] sm:text-xs font-semibold text-muted-foreground uppercase tracking-wider truncate">{typedCard.label}</span>
+                <span className="text-[10px] sm:text-xs font-semibold text-muted-foreground uppercase tracking-wider truncate flex items-center gap-1.5">
+                  {typedCard.label}
+                  {typedCard.isLive && (
+                    <span className="inline-flex items-center gap-0.5 text-emerald-600 dark:text-emerald-400 font-bold normal-case tracking-normal">
+                      <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" /> Live
+                    </span>
+                  )}
+                </span>
                 <div className={`p-1.5 sm:p-2.5 rounded-lg sm:rounded-xl shrink-0 ${accentClasses[typedCard.accent]}`}>
                   <Icon className="size-3.5 sm:size-4.5" />
                 </div>
@@ -331,12 +364,14 @@ export default function PlatformAnalytics({ setActiveTab }: PlatformAnalyticsPro
         <motion.div variants={itemVariants} className="bg-card rounded-xl sm:rounded-2xl p-4 sm:p-6 shadow-sm space-y-3 sm:space-y-4 border border-border/40">
           <div className="flex items-center justify-between">
             <div>
-              <h3 className="font-heading font-semibold text-sm sm:text-base">Approved Worker Rewards (Last 7 Days)</h3>
+              <h3 className="font-heading font-semibold text-sm sm:text-base">{sparklineTitle}</h3>
               <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">Daily total rewards approved for completed tasks across the platform</p>
             </div>
           </div>
           {sparklineData.length > 0 ? (
             <TrendChart id="earnings" data={sparklineData} labels={sparklineLabels} strokeColor="#f59e0b" fillColor="rgba(245, 158, 11, 0.08)" isCurrency />
+          ) : rangeTooWide ? (
+            <div className="h-45 flex items-center justify-center text-xs sm:text-sm text-muted-foreground text-center px-4">Selected range is over 60 days — pick a narrower range to see the daily chart.</div>
           ) : (
             <div className="h-45 flex items-center justify-center text-xs sm:text-sm text-muted-foreground">Loading chart…</div>
           )}

@@ -39,7 +39,7 @@ export interface EarningsFlowWidget {
   approved_today: Money
   released_today: Money
   withdrawn_today: Money
-  sparkline_7d: { date: string; approved_kobo: number }[]
+  sparkline: { date: string; approved_kobo: number }[]
 }
 
 export interface RiskAlertsWidget {
@@ -65,8 +65,17 @@ interface WidgetResponseMap {
 
 export type WidgetKey = keyof WidgetResponseMap
 
-function widget<K extends WidgetKey>(key: K): Promise<WidgetResponseMap[K]> {
-  return apiRequest<WidgetResponseMap[K]>(`/admin/dashboard/widgets/${key}`)
+export interface WidgetDateRange {
+  date_from?: string
+  date_to?: string
+}
+
+function widget<K extends WidgetKey>(key: K, range: WidgetDateRange = {}): Promise<WidgetResponseMap[K]> {
+  const query = new URLSearchParams()
+  if (range.date_from) query.set("date_from", range.date_from)
+  if (range.date_to) query.set("date_to", range.date_to)
+  const suffix = query.toString()
+  return apiRequest<WidgetResponseMap[K]>(`/admin/dashboard/widgets/${key}${suffix ? `?${suffix}` : ""}`)
 }
 
 export interface DashboardWidgets {
@@ -80,16 +89,16 @@ export interface DashboardWidgets {
   system_health: SystemHealthWidget
 }
 
-async function all(): Promise<DashboardWidgets> {
+async function all(range: WidgetDateRange = {}): Promise<DashboardWidgets> {
   const [review_queue, withdrawal_queue, workers_today, tasks_live, payout_health, earnings_flow, risk_alerts, system_health] =
     await Promise.all([
       widget("review_queue"),
       widget("withdrawal_queue"),
-      widget("workers_today"),
+      widget("workers_today", range),
       widget("tasks_live"),
-      widget("payout_health"),
-      widget("earnings_flow"),
-      widget("risk_alerts"),
+      widget("payout_health", range),
+      widget("earnings_flow", range),
+      widget("risk_alerts", range),
       widget("system_health"),
     ])
   return { review_queue, withdrawal_queue, workers_today, tasks_live, payout_health, earnings_flow, risk_alerts, system_health }

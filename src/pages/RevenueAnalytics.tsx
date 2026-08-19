@@ -74,8 +74,8 @@ export default function RevenueAnalytics() {
         setFinancial(financialResult);
         setPayout(payoutResult);
         setReconciliation(reconciliationResult);
-        setSparklineData(widgets.sparkline_7d.map(d => d.approved_kobo / 100));
-        setSparklineLabels(widgets.sparkline_7d.map(d => new Date(d.date).toLocaleDateString('en-NG', { month: 'short', day: 'numeric' })));
+        setSparklineData(widgets.sparkline.map(d => d.approved_kobo / 100));
+        setSparklineLabels(widgets.sparkline.map(d => new Date(d.date).toLocaleDateString('en-NG', { month: 'short', day: 'numeric' })));
       } catch (err) {
         if (!cancelled) setError(errorMessage(err));
       } finally {

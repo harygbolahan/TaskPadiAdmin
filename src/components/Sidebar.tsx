@@ -17,11 +17,9 @@ import {
   ArrowDownRight, 
   Zap, 
   MessageSquare,
-  FileText, 
-  Lock, 
+  Lock,
   UserCheck, 
-  Settings, 
-  Server,
+  Settings,
   LogOut,
   X,
   LineChart,
@@ -169,13 +167,11 @@ export default function Sidebar({
     {
       name: 'System Administration',
       items: [
-        { name: 'Reports Suite', tabName: 'Reports', icon: FileText },
         { name: 'Audit Logs', tabName: 'Audit Logs', icon: Terminal },
         // { name: 'Activity Logs', tabName: 'Activity Logs', icon: Activity },
         { name: 'Roles & Permissions', tabName: 'Roles & Permissions', icon: Lock },
         { name: 'Admins', tabName: 'Admins', icon: UserCheck },
         { name: 'Settings', tabName: 'Settings', icon: Settings },
-        { name: 'System Health & Queues', tabName: 'Queues', icon: Server },
         { name: 'Integrations', tabName: 'Integrations', icon: Globe },
       ]
     }

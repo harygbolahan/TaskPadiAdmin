@@ -23,13 +23,11 @@ export const TAB_ROUTES: Record<string, string> = {
   'Referral Program': '/incentives/referral-program',
   Announcements: '/communications/announcements',
   'Support Tickets': '/communications/support-tickets',
-  Reports: '/system/reports',
   'Audit Logs': '/system/audit-logs',
   'Activity Logs': '/system/activity-logs',
   'Roles & Permissions': '/system/roles-permissions',
   Admins: '/system/admins',
   Settings: '/system/settings',
-  Queues: '/system/queues',
   Integrations: '/system/integrations',
 };
 

@@ -51,13 +51,11 @@ import Withdrawals from './pages/Withdrawals';
 import ReferralProgram from './pages/ReferralProgram';
 import AnnouncementsManager from './pages/AnnouncementsManager';
 import SupportTickets from './pages/SupportTickets';
-import Reports from './pages/Reports';
 import AuditLogs from './pages/AuditLogs';
 import ActivityLogs from './pages/ActivityLogs';
 import RolesPermissions from './pages/RolesPermissions';
 import AdminsPage from './pages/AdminsPage';
 import SettingsPage from './pages/Settings';
-import QueuesMonitor from './pages/QueuesMonitor';
 import Integrations from './pages/Integrations';
 import PlatformAnalytics from './pages/PlatformAnalytics';
 import RevenueAnalytics from './pages/RevenueAnalytics';
@@ -408,13 +406,11 @@ export default function App() {
             <Route path={TAB_ROUTES.Announcements} element={<AnnouncementsManager onAddAuditLog={handleAddAuditLog} />} />
             <Route path={TAB_ROUTES['Support Tickets']} element={<SupportTickets />} />
 
-            <Route path={TAB_ROUTES.Reports} element={<Reports />} />
             <Route path={TAB_ROUTES['Audit Logs']} element={<AuditLogs />} />
             <Route path={TAB_ROUTES['Activity Logs']} element={<ActivityLogs />} />
             <Route path={TAB_ROUTES['Roles & Permissions']} element={<RolesPermissions onAddAuditLog={handleAddAuditLog} />} />
             <Route path={TAB_ROUTES.Admins} element={<AdminsPage />} />
             <Route path={TAB_ROUTES.Settings} element={<SettingsPage onAddAuditLog={handleAddAuditLog} />} />
-            <Route path={TAB_ROUTES.Queues} element={<QueuesMonitor />} />
             <Route path={TAB_ROUTES.Integrations} element={<Integrations />} />
 
             <Route path="*" element={<Navigate to={TAB_ROUTES.Dashboard} replace />} />
