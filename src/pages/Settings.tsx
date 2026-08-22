@@ -4,7 +4,6 @@ import {
   Check,
   Loader2,
   CreditCard,
-  Zap,
   CheckCircle2,
   Globe,
   Lock,
@@ -32,12 +31,11 @@ export default function Settings({ onAddAuditLog }: SettingsProps) {
   const [error, setError] = useState<string | null>(null);
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const [savedKey, setSavedKey] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<'General' | 'Payouts' | 'TaskRules' | 'KillSwitches'>('General');
+  const [activeTab, setActiveTab] = useState<'General' | 'Payouts' | 'KillSwitches'>('General');
 
   // Form states
   const [minWithdrawal, setMinWithdrawal] = useState('1000');
   const [maxWithdrawal, setMaxWithdrawal] = useState('500000');
-  const [autoApproveLimit, setAutoApproveLimit] = useState('500');
 
   // PocketFi credentials — inputs always start blank; typing a value + Save
   // replaces it. The stored secret is never round-tripped to the browser.
@@ -63,7 +61,6 @@ export default function Settings({ onAddAuditLog }: SettingsProps) {
         setKillSwitches(switches);
         if (byKey['withdrawal.min_amount_kobo']) setMinWithdrawal(String(Number(byKey['withdrawal.min_amount_kobo'].value) / 100));
         if (byKey['withdrawal.max_amount_kobo']) setMaxWithdrawal(String(Number(byKey['withdrawal.max_amount_kobo'].value) / 100));
-        if (byKey['task.auto_approve_max_reward_kobo']) setAutoApproveLimit(String(Number(byKey['task.auto_approve_max_reward_kobo'].value) / 100));
 
         const tiers = byKey['withdrawal.fee_tiers']?.value as { max_amount_kobo: number | null; fee_kobo: number }[] | undefined;
         if (tiers && tiers.length === 3) {
@@ -227,15 +224,6 @@ export default function Settings({ onAddAuditLog }: SettingsProps) {
           >
             <CreditCard className="size-4 text-emerald-500" />
             Payouts & Gateways
-          </button>
-          <button
-            onClick={() => setActiveTab('TaskRules')}
-            className={`px-4 py-2 rounded-lg transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
-              activeTab === 'TaskRules' ? 'bg-card text-foreground shadow-xs font-bold' : 'text-muted-foreground hover:text-foreground'
-            }`}
-          >
-            <Zap className="size-4 text-blue-500" />
-            Task & Auto-Approve Rules
           </button>
           <button
             onClick={() => setActiveTab('KillSwitches')}
@@ -473,48 +461,6 @@ export default function Settings({ onAddAuditLog }: SettingsProps) {
                       }`}
                     />
                   )}
-                </button>
-              </div>
-            </div>
-          )}
-
-          {activeTab === 'TaskRules' && (
-            <div className="bg-card rounded-2xl p-6 sm:p-7 shadow-sm border border-border/40 space-y-6">
-              <div className="flex items-center justify-between border-b border-border/30 pb-4">
-                <h2 className="text-base font-heading font-bold text-foreground flex items-center gap-2">
-                  <Zap className="size-5 text-blue-500" /> Task Auto-Approval Thresholds
-                </h2>
-                {savedKey === 'task.auto_approve_max_reward_kobo' && (
-                  <span className="bg-emerald-50 text-emerald-600 text-xs font-bold px-3 py-1 rounded-full flex items-center gap-1 border border-emerald-200">
-                    <CheckCircle2 className="size-3.5" /> Saved
-                  </span>
-                )}
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-muted-foreground uppercase block">Auto-Approve Maximum Reward Limit (₦)</label>
-                <input
-                  type="number"
-                  value={autoApproveLimit}
-                  onChange={(e) => setAutoApproveLimit(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground border-none font-mono font-bold"
-                />
-                <p className="text-[11px] text-muted-foreground">
-                  Task submissions paying under this amount can be auto-approved by automated AI verification.
-                </p>
-              </div>
-
-              <div className="pt-2 flex justify-end">
-                <button
-                  type="button"
-                  disabled={savingKey === 'task.auto_approve_max_reward_kobo'}
-                  onClick={() =>
-                    handleSaveSetting('task.auto_approve_max_reward_kobo', Math.round(parseFloat(autoApproveLimit) * 100), 'integer')
-                  }
-                  className="bg-primary hover:bg-primary/90 text-primary-foreground text-xs sm:text-sm font-bold px-6 py-2.5 rounded-xl shadow-xs transition-all cursor-pointer border-none flex items-center gap-2 disabled:opacity-40"
-                >
-                  {savingKey === 'task.auto_approve_max_reward_kobo' ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}
-                  Save Task Rules
                 </button>
               </div>
             </div>
