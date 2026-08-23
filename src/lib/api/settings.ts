@@ -39,6 +39,14 @@ function getPayoutSettings(): Promise<SettingEntry[]> {
   return apiRequest<SettingEntry[]>("/admin/settings/payouts")
 }
 
+function getAiApprovalSettings(): Promise<SettingEntry[]> {
+  return apiRequest<SettingEntry[]>("/admin/settings/ai-approval")
+}
+
+function getAiProviderKeys(): Promise<SettingEntry[]> {
+  return apiRequest<SettingEntry[]>("/admin/settings/ai-provider-keys")
+}
+
 function updateSetting(key: string, value: boolean, expectedUpdatedAt?: string | null): Promise<KillSwitch>
 function updateSetting(
   key: string,
@@ -67,5 +75,7 @@ export const settingsApi = {
   getReferralCommissionSettings,
   getRewardsConfig,
   getPayoutSettings,
+  getAiApprovalSettings,
+  getAiProviderKeys,
   updateSetting,
 }

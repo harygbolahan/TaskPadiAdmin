@@ -10,7 +10,8 @@ import {
   Power,
   KeyRound,
   Layers,
-  Bolt
+  Bolt,
+  Sparkles
 } from 'lucide-react';
 import type { AuditLog } from '../types/admin';
 import { settingsApi, type SettingEntry, type KillSwitch } from '@/lib/api/settings';
@@ -31,7 +32,7 @@ export default function Settings({ onAddAuditLog }: SettingsProps) {
   const [error, setError] = useState<string | null>(null);
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const [savedKey, setSavedKey] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<'General' | 'Payouts' | 'KillSwitches'>('General');
+  const [activeTab, setActiveTab] = useState<'General' | 'Payouts' | 'KillSwitches' | 'AiApproval'>('General');
 
   // Form states
   const [minWithdrawal, setMinWithdrawal] = useState('1000');
@@ -47,20 +48,34 @@ export default function Settings({ onAddAuditLog }: SettingsProps) {
   const [feeTier5kTo10k, setFeeTier5kTo10k] = useState('50');
   const [feeTierAbove10k, setFeeTierAbove10k] = useState('50');
 
+  // AI Automated Task Approval Engine.
+  const [aiConfidenceThreshold, setAiConfidenceThreshold] = useState('90');
+  const [aiMaxRewardNaira, setAiMaxRewardNaira] = useState('0');
+
+  // Shared Groq/Gemini provider keys — used by both the Support chat bot and
+  // the AI Task Approval Engine. Same blank-input-until-typed pattern as the
+  // PocketFi credentials above.
+  const [groqApiKeyInput, setGroqApiKeyInput] = useState('');
+  const [geminiApiKeyInput, setGeminiApiKeyInput] = useState('');
+
   useEffect(() => {
     Promise.all([
       settingsApi.getRewardsConfig(),
       settingsApi.getReferralCommissionSettings(),
       settingsApi.getKillSwitches(),
       settingsApi.getPayoutSettings(),
+      settingsApi.getAiApprovalSettings(),
+      settingsApi.getAiProviderKeys(),
     ])
-      .then(([rewards, referral, switches, payouts]) => {
-        const rows = [...rewards, ...referral, ...payouts];
+      .then(([rewards, referral, switches, payouts, aiApproval, aiProviderKeys]) => {
+        const rows = [...rewards, ...referral, ...payouts, ...aiApproval, ...aiProviderKeys];
         const byKey = Object.fromEntries(rows.map((row) => [row.key, row]));
         setSettings(byKey);
         setKillSwitches(switches);
         if (byKey['withdrawal.min_amount_kobo']) setMinWithdrawal(String(Number(byKey['withdrawal.min_amount_kobo'].value) / 100));
         if (byKey['withdrawal.max_amount_kobo']) setMaxWithdrawal(String(Number(byKey['withdrawal.max_amount_kobo'].value) / 100));
+        if (byKey['ai_approval.confidence_threshold']) setAiConfidenceThreshold(String(byKey['ai_approval.confidence_threshold'].value));
+        if (byKey['ai_approval.max_reward_kobo']) setAiMaxRewardNaira(String(Number(byKey['ai_approval.max_reward_kobo'].value) / 100));
 
         const tiers = byKey['withdrawal.fee_tiers']?.value as { max_amount_kobo: number | null; fee_kobo: number }[] | undefined;
         if (tiers && tiers.length === 3) {
@@ -128,10 +143,21 @@ export default function Settings({ onAddAuditLog }: SettingsProps) {
     await handleSaveSetting('withdrawal.max_amount_kobo', Math.round(parseFloat(maxWithdrawal) * 100), 'integer');
   };
 
-  const handleSaveSecret = async (key: 'pocketfi.secret_key' | 'pocketfi.webhook_secret', value: string, clearInput: () => void) => {
+  const handleSaveSecret = async (
+    key: 'pocketfi.secret_key' | 'pocketfi.webhook_secret' | 'ai.groq_api_key' | 'ai.gemini_api_key',
+    value: string,
+    clearInput: () => void
+  ) => {
     if (value.trim() === '') return;
     const saved = await handleSaveSetting(key, value.trim(), 'encrypted');
     if (saved) clearInput();
+  };
+
+  const handleSaveAiApprovalLimits = async () => {
+    const threshold = Math.max(0, Math.min(100, parseInt(aiConfidenceThreshold || '0', 10)));
+    const ok = await handleSaveSetting('ai_approval.confidence_threshold', threshold, 'integer');
+    if (!ok) return;
+    await handleSaveSetting('ai_approval.max_reward_kobo', Math.round(parseFloat(aiMaxRewardNaira || '0') * 100), 'integer');
   };
 
   const handleSaveFeeTiers = async () => {
@@ -233,6 +259,15 @@ export default function Settings({ onAddAuditLog }: SettingsProps) {
           >
             <Power className="size-4 text-rose-500" />
             Kill Switches
+          </button>
+          <button
+            onClick={() => setActiveTab('AiApproval')}
+            className={`px-4 py-2 rounded-lg transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+              activeTab === 'AiApproval' ? 'bg-card text-foreground shadow-xs font-bold' : 'text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            <Sparkles className="size-4 text-violet-500" />
+            AI Approval
           </button>
         </div>
       </div>
@@ -461,6 +496,151 @@ export default function Settings({ onAddAuditLog }: SettingsProps) {
                       }`}
                     />
                   )}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'AiApproval' && (
+            <div className="bg-card rounded-2xl p-6 sm:p-7 shadow-sm border border-border/40 space-y-6">
+              <div className="flex items-center justify-between border-b border-border/30 pb-4">
+                <h2 className="text-base font-heading font-bold text-foreground flex items-center gap-2">
+                  <KeyRound className="size-5 text-blue-500" /> AI Provider API Keys
+                </h2>
+                {(savedKey === 'ai.groq_api_key' || savedKey === 'ai.gemini_api_key') && (
+                  <span className="bg-emerald-50 text-emerald-600 text-xs font-bold px-3 py-1 rounded-full flex items-center gap-1 border border-emerald-200">
+                    <CheckCircle2 className="size-3.5" /> Saved
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Shared by the Support chat bot and the AI Task Approval Engine below — set once, used by both.
+              </p>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-muted-foreground uppercase block">Groq API Key</label>
+                  <input
+                    type="password"
+                    value={groqApiKeyInput}
+                    onChange={(e) => setGroqApiKeyInput(e.target.value)}
+                    placeholder={settings['ai.groq_api_key']?.has_value ? '•••••••••••••••• (configured)' : 'Not set'}
+                    className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground border-none font-mono font-bold placeholder:font-sans placeholder:font-normal placeholder:text-muted-foreground"
+                  />
+                  <p className="text-[11px] text-muted-foreground">From your Groq console. Type a new value to replace it — the stored key is never shown here.</p>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-muted-foreground uppercase block">Gemini API Key</label>
+                  <input
+                    type="password"
+                    value={geminiApiKeyInput}
+                    onChange={(e) => setGeminiApiKeyInput(e.target.value)}
+                    placeholder={settings['ai.gemini_api_key']?.has_value ? '•••••••••••••••• (configured)' : 'Not set'}
+                    className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground border-none font-mono font-bold placeholder:font-sans placeholder:font-normal placeholder:text-muted-foreground"
+                  />
+                  <p className="text-[11px] text-muted-foreground">From Google AI Studio. Used as the vision-capable fallback/primary for screenshot proofs.</p>
+                </div>
+              </div>
+
+              <div className="pt-2 flex justify-end gap-3">
+                <button
+                  type="button"
+                  disabled={savingKey === 'ai.gemini_api_key' || geminiApiKeyInput.trim() === ''}
+                  onClick={() => void handleSaveSecret('ai.gemini_api_key', geminiApiKeyInput, () => setGeminiApiKeyInput(''))}
+                  className="bg-muted hover:bg-muted/70 text-foreground text-xs sm:text-sm font-bold px-6 py-2.5 rounded-xl shadow-xs transition-all cursor-pointer border-none flex items-center gap-2 disabled:opacity-40"
+                >
+                  {savingKey === 'ai.gemini_api_key' ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}
+                  Save Gemini Key
+                </button>
+                <button
+                  type="button"
+                  disabled={savingKey === 'ai.groq_api_key' || groqApiKeyInput.trim() === ''}
+                  onClick={() => void handleSaveSecret('ai.groq_api_key', groqApiKeyInput, () => setGroqApiKeyInput(''))}
+                  className="bg-primary hover:bg-primary/90 text-primary-foreground text-xs sm:text-sm font-bold px-6 py-2.5 rounded-xl shadow-xs transition-all cursor-pointer border-none flex items-center gap-2 disabled:opacity-40"
+                >
+                  {savingKey === 'ai.groq_api_key' ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}
+                  Save Groq Key
+                </button>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'AiApproval' && (
+            <div className="bg-card rounded-2xl p-6 sm:p-7 shadow-sm border border-border/40 space-y-6">
+              <div className="flex items-center justify-between border-b border-border/30 pb-4">
+                <h2 className="text-base font-heading font-bold text-foreground flex items-center gap-2">
+                  <Sparkles className="size-5 text-violet-500" /> AI Automated Task Approval Engine
+                </h2>
+              </div>
+
+              <div className="flex items-center justify-between gap-4 bg-muted/20 p-4 rounded-2xl border border-border/30">
+                <div className="min-w-0">
+                  <span className="font-bold text-sm text-foreground block">Let AI auto-approve qualifying submissions</span>
+                  <p className="text-[11px] text-amber-600 dark:text-amber-400 mt-1">
+                    When off (default), every submission waits for a human reviewer. When on, submissions that meet the
+                    confidence threshold and reward cap below are approved — and paid — automatically, without a human
+                    reviewer. Anything the AI isn't confident about still goes to manual review.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void handleSaveSetting('ai_approval.enabled', !(settings['ai_approval.enabled']?.value ?? false), 'boolean')
+                  }
+                  disabled={savingKey === 'ai_approval.enabled'}
+                  className={`shrink-0 relative w-12 h-7 rounded-full transition-all cursor-pointer border-none disabled:opacity-50 ${
+                    settings['ai_approval.enabled']?.value ? 'bg-emerald-500' : 'bg-muted-foreground/30'
+                  }`}
+                  title={settings['ai_approval.enabled']?.value ? 'On — click to turn off' : 'Off — click to turn on'}
+                >
+                  {savingKey === 'ai_approval.enabled' ? (
+                    <Loader2 className="size-4 animate-spin text-white absolute top-1.5 left-1/2 -translate-x-1/2" />
+                  ) : (
+                    <span
+                      className={`absolute top-1 size-5 rounded-full bg-white shadow transition-all ${
+                        settings['ai_approval.enabled']?.value ? 'left-6' : 'left-1'
+                      }`}
+                    />
+                  )}
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-muted-foreground uppercase block">Minimum Confidence to Auto-Approve (%)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={aiConfidenceThreshold}
+                    onChange={(e) => setAiConfidenceThreshold(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground border-none font-mono font-bold"
+                  />
+                  <p className="text-[11px] text-muted-foreground">Below this confidence, the submission is left for a human reviewer.</p>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-muted-foreground uppercase block">Maximum Task Reward Eligible (₦)</label>
+                  <input
+                    type="number"
+                    value={aiMaxRewardNaira}
+                    onChange={(e) => setAiMaxRewardNaira(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground border-none font-mono font-bold"
+                  />
+                  <p className="text-[11px] text-muted-foreground">Submissions for tasks paying above this are always sent to a human reviewer. Set to 0 for no cap.</p>
+                </div>
+              </div>
+
+              <div className="pt-2 flex justify-end">
+                <button
+                  type="button"
+                  disabled={savingKey === 'ai_approval.confidence_threshold' || savingKey === 'ai_approval.max_reward_kobo'}
+                  onClick={() => void handleSaveAiApprovalLimits()}
+                  className="bg-primary hover:bg-primary/90 text-primary-foreground text-xs sm:text-sm font-bold px-6 py-2.5 rounded-xl shadow-xs transition-all cursor-pointer border-none flex items-center gap-2 disabled:opacity-40"
+                >
+                  {(savingKey === 'ai_approval.confidence_threshold' || savingKey === 'ai_approval.max_reward_kobo') ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}
+                  Save AI Approval Limits
                 </button>
               </div>
             </div>
