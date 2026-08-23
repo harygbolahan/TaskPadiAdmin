@@ -3,7 +3,6 @@
 export const TAB_ROUTES: Record<string, string> = {
   Dashboard: '/dashboard',
   'Platform Analytics': '/analytics/platform',
-  'Revenue Analytics': '/analytics/revenue',
   'User Growth': '/analytics/user-growth',
   Workers: '/workers',
   'Worker Groups': '/workers/groups',
@@ -22,6 +21,7 @@ export const TAB_ROUTES: Record<string, string> = {
   Leaderboards: '/incentives/leaderboards',
   'Referral Program': '/incentives/referral-program',
   Announcements: '/communications/announcements',
+  Tutorials: '/communications/tutorials',
   'Support Tickets': '/communications/support-tickets',
   'Audit Logs': '/system/audit-logs',
   'Activity Logs': '/system/activity-logs',

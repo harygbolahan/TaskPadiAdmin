@@ -50,6 +50,7 @@ import Leaderboards from './pages/Leaderboards';
 import Withdrawals from './pages/Withdrawals';
 import ReferralProgram from './pages/ReferralProgram';
 import AnnouncementsManager from './pages/AnnouncementsManager';
+import Tutorials from './pages/Tutorials';
 import SupportTickets from './pages/SupportTickets';
 import AuditLogs from './pages/AuditLogs';
 import ActivityLogs from './pages/ActivityLogs';
@@ -58,7 +59,6 @@ import AdminsPage from './pages/AdminsPage';
 import SettingsPage from './pages/Settings';
 import Integrations from './pages/Integrations';
 import PlatformAnalytics from './pages/PlatformAnalytics';
-import RevenueAnalytics from './pages/RevenueAnalytics';
 import UserGrowthAnalytics from './pages/UserGrowthAnalytics';
 
 // Sidebar component
@@ -380,14 +380,13 @@ export default function App() {
 
             <Route path={TAB_ROUTES.Dashboard} element={<DashboardHome setActiveTab={goToTab} />} />
             <Route path={TAB_ROUTES['Platform Analytics']} element={<PlatformAnalytics setActiveTab={goToTab} />} />
-            <Route path={TAB_ROUTES['Revenue Analytics']} element={<RevenueAnalytics />} />
             <Route path={TAB_ROUTES['User Growth']} element={<UserGrowthAnalytics />} />
 
             <Route path={TAB_ROUTES.Workers} element={<WorkerManagement onAddAuditLog={handleAddAuditLog} />} />
             <Route path={TAB_ROUTES['Worker Groups']} element={<WorkerGroups onAddAuditLog={handleAddAuditLog} />} />
 
             <Route path={TAB_ROUTES.Tasks} element={<TaskManagement onAddAuditLog={handleAddAuditLog} setActiveTab={goToTab} />} />
-            <Route path={TAB_ROUTES['Task Categories']} element={<TaskCategories onAddAuditLog={handleAddAuditLog} />} />
+            <Route path={TAB_ROUTES['Task Categories']} element={<TaskCategories />} />
             <Route path={TAB_ROUTES['Task Types']} element={<TaskTypes onAddAuditLog={handleAddAuditLog} />} />
             <Route path={TAB_ROUTES['Task Assignments']} element={<TaskAssignments />} />
             <Route path={TAB_ROUTES['Task Submissions']} element={<TaskSubmissions onAddAuditLog={handleAddAuditLog} />} />
@@ -404,6 +403,7 @@ export default function App() {
             <Route path={TAB_ROUTES['Referral Program']} element={<ReferralProgram onAddAuditLog={handleAddAuditLog} setActiveTab={goToTab} />} />
 
             <Route path={TAB_ROUTES.Announcements} element={<AnnouncementsManager onAddAuditLog={handleAddAuditLog} />} />
+            <Route path={TAB_ROUTES.Tutorials} element={<Tutorials onAddAuditLog={handleAddAuditLog} />} />
             <Route path={TAB_ROUTES['Support Tickets']} element={<SupportTickets />} />
 
             <Route path={TAB_ROUTES['Audit Logs']} element={<AuditLogs />} />

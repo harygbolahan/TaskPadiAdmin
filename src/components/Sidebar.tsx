@@ -22,11 +22,11 @@ import {
   Settings,
   LogOut,
   X,
-  LineChart,
   UserPlus,
   Terminal,
   Globe,
-  BarChart3
+  BarChart3,
+  GraduationCap
 } from 'lucide-react';
 import type { Submission } from '../types/admin';
 import { useAuth } from '@/context/AuthContext';
@@ -111,7 +111,6 @@ export default function Sidebar({
       name: 'Analytics & Insights',
       items: [
         { name: 'Analytics', tabName: 'Platform Analytics', icon: BarChart3 },
-        { name: 'Revenue & Profit', tabName: 'Revenue Analytics', icon: LineChart },
         { name: 'User Growth', tabName: 'User Growth', icon: UserPlus },
       ]
     },
@@ -157,6 +156,7 @@ export default function Sidebar({
       name: 'Communications',
       items: [
         { name: 'Announcements Banners', tabName: 'Announcements', icon: Zap },
+        { name: 'Tutorials', tabName: 'Tutorials', icon: GraduationCap },
         {
           name: 'Support Tickets',
           tabName: 'Support Tickets',

@@ -1,11 +1,6 @@
 import { useEffect, useState, useMemo } from 'react';
 import {
-  FolderPlus,
   Search,
-  Edit2,
-  Ban,
-  RotateCcw,
-  Trash2,
   Loader2,
   X,
   LayoutGrid,
@@ -25,28 +20,16 @@ import {
   Share2,
   Star,
   MessageSquare,
-  Wallet
+  Wallet,
+  Info
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
-import type { AuditLog } from '../types/admin';
 import { ApiError } from '../lib/apiClient';
 import { taskCategoryApi, type TaskCategory } from '../lib/api/taskCategory';
-import { ConfirmDeleteModal } from '../components/ConfirmDeleteModal';
-
-interface TaskCategoriesProps {
-  onAddAuditLog: (log: AuditLog) => void;
-}
 
 function errorMessage(err: unknown): string {
   if (err instanceof ApiError) return err.message;
   return 'Something went wrong. Please try again.';
-}
-
-function slugify(name: string): string {
-  return name
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/(^-|-$)/g, '');
 }
 
 function isEmoji(str: string): boolean {
@@ -153,27 +136,18 @@ function CopyableUuid({ uuid, className = '' }: { uuid: string; className?: stri
   );
 }
 
-export default function TaskCategories({ onAddAuditLog }: TaskCategoriesProps) {
+/**
+ * Read-only mirror. CampaignHQ owns platform/category creation entirely —
+ * every Platform created or edited there pushes here instantly. This screen
+ * exists so a TaskFarm admin can see what exists and its synced state, not
+ * to author it.
+ */
+export default function TaskCategories() {
   const [categories, setCategories] = useState<TaskCategory[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards');
-
-  const [modalMode, setModalMode] = useState<'create' | 'edit' | null>(null);
-  const [editingUuid, setEditingUuid] = useState<string | null>(null);
-  const [formName, setFormName] = useState('');
-  const [formSlug, setFormSlug] = useState('');
-  const [slugTouched, setSlugTouched] = useState(false);
-  const [formIcon, setFormIcon] = useState('');
-  const [formSortOrder, setFormSortOrder] = useState('');
-  const [formError, setFormError] = useState('');
-  const [formBusy, setFormBusy] = useState(false);
-
-  const [actionBusyUuid, setActionBusyUuid] = useState<string | null>(null);
-  const [actionMessage, setActionMessage] = useState('');
-  const [refreshKey, setRefreshKey] = useState(0);
-  const [deleteTarget, setDeleteTarget] = useState<TaskCategory | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -193,134 +167,7 @@ export default function TaskCategories({ onAddAuditLog }: TaskCategoriesProps) {
     return () => {
       cancelled = true;
     };
-  }, [refreshKey]);
-
-  function openCreate() {
-    setModalMode('create');
-    setEditingUuid(null);
-    setFormName('');
-    setFormSlug('');
-    setSlugTouched(false);
-    setFormIcon('');
-    setFormSortOrder('');
-    setFormError('');
-  }
-
-  function openEdit(cat: TaskCategory) {
-    setModalMode('edit');
-    setEditingUuid(cat.uuid);
-    setFormName(cat.name);
-    setFormSlug(cat.slug);
-    setSlugTouched(true);
-    setFormIcon(cat.icon ?? '');
-    setFormSortOrder(String(cat.sort_order));
-    setFormError('');
-  }
-
-  function closeModal() {
-    setModalMode(null);
-    setEditingUuid(null);
-  }
-
-  function handleNameChange(value: string) {
-    setFormName(value);
-    if (!slugTouched) setFormSlug(slugify(value));
-  }
-
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    setFormError('');
-    if (!formName.trim()) return setFormError('Category name is required.');
-    if (!formSlug.trim()) return setFormError('Slug is required.');
-
-    setFormBusy(true);
-    try {
-      if (modalMode === 'create') {
-        const created = await taskCategoryApi.create({
-          name: formName.trim(),
-          slug: formSlug.trim(),
-          icon: formIcon.trim() || undefined,
-          sort_order: formSortOrder ? parseInt(formSortOrder, 10) : undefined,
-        });
-        onAddAuditLog({
-          id: `AUD-${Math.floor(1000 + Math.random() * 9000)}`,
-          action: 'Create Task Category',
-          details: `Created category "${created.name}" (${created.uuid}).`,
-          adminName: 'Super Admin',
-          timestamp: new Date().toISOString(),
-          status: 'Success',
-        });
-        setActionMessage(`Category "${created.name}" created.`);
-      } else if (modalMode === 'edit' && editingUuid) {
-        const updated = await taskCategoryApi.update(editingUuid, {
-          name: formName.trim(),
-          slug: formSlug.trim(),
-          icon: formIcon.trim() || undefined,
-          sort_order: formSortOrder ? parseInt(formSortOrder, 10) : undefined,
-        });
-        onAddAuditLog({
-          id: `AUD-${Math.floor(1000 + Math.random() * 9000)}`,
-          action: 'Update Task Category',
-          details: `Updated category "${updated.name}" (${updated.uuid}).`,
-          adminName: 'Super Admin',
-          timestamp: new Date().toISOString(),
-          status: 'Success',
-        });
-        setActionMessage(`Category "${updated.name}" updated.`);
-      }
-      closeModal();
-      setRefreshKey((k) => k + 1);
-    } catch (err) {
-      setFormError(errorMessage(err));
-    } finally {
-      setFormBusy(false);
-      setTimeout(() => setActionMessage(''), 3500);
-    }
-  }
-
-  async function handleToggleActive(cat: TaskCategory) {
-    setActionBusyUuid(cat.uuid);
-    try {
-      if (cat.is_active) {
-        await taskCategoryApi.disable(cat.uuid);
-        setActionMessage(`Category "${cat.name}" disabled.`);
-      } else {
-        await taskCategoryApi.enable(cat.uuid);
-        setActionMessage(`Category "${cat.name}" enabled.`);
-      }
-      onAddAuditLog({
-        id: `AUD-${Math.floor(1000 + Math.random() * 9000)}`,
-        action: cat.is_active ? 'Disable Task Category' : 'Enable Task Category',
-        details: `${cat.is_active ? 'Disabled' : 'Enabled'} category "${cat.name}" (${cat.uuid}).`,
-        adminName: 'Super Admin',
-        timestamp: new Date().toISOString(),
-        status: 'Warning',
-      });
-      setRefreshKey((k) => k + 1);
-    } catch (err) {
-      setActionMessage(errorMessage(err));
-    } finally {
-      setActionBusyUuid(null);
-      setTimeout(() => setActionMessage(''), 3500);
-    }
-  }
-
-  function handleDeleted() {
-    if (deleteTarget) {
-      setActionMessage(`Category "${deleteTarget.name}" deleted.`);
-      onAddAuditLog({
-        id: `AUD-${Math.floor(1000 + Math.random() * 9000)}`,
-        action: 'Delete Task Category',
-        details: `Deleted category "${deleteTarget.name}" (${deleteTarget.uuid}).`,
-        adminName: 'Super Admin',
-        timestamp: new Date().toISOString(),
-        status: 'Warning',
-      });
-    }
-    setDeleteTarget(null);
-    setRefreshKey((k) => k + 1);
-    setTimeout(() => setActionMessage(''), 3500);
-  }
+  }, []);
 
   const filteredCategories = useMemo(() => {
     const term = searchTerm.toLowerCase();
@@ -349,40 +196,39 @@ export default function TaskCategories({ onAddAuditLog }: TaskCategoriesProps) {
             </span>
           </div>
           <p className="text-sm text-muted-foreground mt-0.5">
-            Organize task campaigns into logical categories, assign icons, and control category visibility.
+            Managed on CampaignHQ — read-only here.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+        <div className="flex bg-muted/60 p-1 rounded-xl text-xs sm:text-sm font-semibold gap-1 shrink-0">
           <button
-            onClick={openCreate}
-            className="flex-1 sm:flex-none bg-primary hover:bg-primary/90 text-primary-foreground text-xs sm:text-sm font-bold px-4 py-2.5 rounded-xl shadow-xs transition-all flex items-center justify-center gap-2 cursor-pointer border-none"
+            onClick={() => setViewMode('cards')}
+            className={`px-3.5 py-2 rounded-lg flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+              viewMode === 'cards' ? 'bg-card text-foreground shadow-sm font-bold' : 'text-muted-foreground hover:text-foreground'
+            }`}
           >
-            <FolderPlus className="size-4" />
-            Create Category
+            <LayoutGrid className="size-4" />
+            Cards
           </button>
-
-          <div className="flex bg-muted/60 p-1 rounded-xl text-xs sm:text-sm font-semibold gap-1 shrink-0">
-            <button
-              onClick={() => setViewMode('cards')}
-              className={`px-3.5 py-2 rounded-lg flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                viewMode === 'cards' ? 'bg-card text-foreground shadow-sm font-bold' : 'text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              <LayoutGrid className="size-4" />
-              Cards
-            </button>
-            <button
-              onClick={() => setViewMode('table')}
-              className={`px-3.5 py-2 rounded-lg flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                viewMode === 'table' ? 'bg-card text-foreground shadow-sm font-bold' : 'text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              <List className="size-4" />
-              Table
-            </button>
-          </div>
+          <button
+            onClick={() => setViewMode('table')}
+            className={`px-3.5 py-2 rounded-lg flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+              viewMode === 'table' ? 'bg-card text-foreground shadow-sm font-bold' : 'text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            <List className="size-4" />
+            Table
+          </button>
         </div>
+      </div>
+
+      {/* Read-only notice */}
+      <div className="flex items-start gap-2.5 rounded-2xl border border-primary/20 bg-primary/5 px-4 py-3 text-xs text-foreground">
+        <Info className="h-4 w-4 shrink-0 mt-0.5 text-primary" />
+        <span>
+          Platforms are created and edited on CampaignHQ, and appear here automatically the moment they're saved there.
+          There's nothing to create, edit, or delete on this screen.
+        </span>
       </div>
 
       {/* KPI Metric Telemetry Cards */}
@@ -422,7 +268,7 @@ export default function TaskCategories({ onAddAuditLog }: TaskCategoriesProps) {
         </div>
       </div>
 
-      {/* Filter and Search Bar */}
+      {/* Search Bar */}
       <div className="bg-card rounded-2xl p-4 sm:p-5 shadow-sm border border-border/40 space-y-4">
         <div className="flex flex-col sm:flex-row items-center gap-3">
           <div className="relative flex-1 w-full">
@@ -444,12 +290,6 @@ export default function TaskCategories({ onAddAuditLog }: TaskCategoriesProps) {
             )}
           </div>
         </div>
-
-        {actionMessage && (
-          <div className="bg-emerald-50/80 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-400 rounded-xl p-3 text-xs font-semibold">
-            {actionMessage}
-          </div>
-        )}
       </div>
 
       {error && (
@@ -473,7 +313,7 @@ export default function TaskCategories({ onAddAuditLog }: TaskCategoriesProps) {
                 <FolderOpen className="size-10 text-muted-foreground/40 mx-auto" />
                 <div className="text-base font-semibold text-foreground">No categories found</div>
                 <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-                  Try adjusting your search filter or add a new category.
+                  Try adjusting your search filter, or create one on CampaignHQ.
                 </p>
               </div>
             ) : (
@@ -517,45 +357,6 @@ export default function TaskCategories({ onAddAuditLog }: TaskCategoriesProps) {
                       <span className="font-bold text-foreground">#{cat.sort_order}</span>
                     </div>
                   </div>
-
-                  <div className="pt-3 border-t border-border/30 flex items-center justify-between gap-2">
-                    <button
-                      onClick={() => openEdit(cat)}
-                      className="bg-card hover:bg-muted text-foreground font-bold rounded-xl text-xs px-3 py-1.5 border border-border/50 transition-all cursor-pointer flex items-center gap-1.5"
-                    >
-                      <Edit2 className="size-3.5" />
-                      Edit
-                    </button>
-
-                    <div className="flex items-center gap-2">
-                      <button
-                        onClick={() => void handleToggleActive(cat)}
-                        disabled={actionBusyUuid === cat.uuid}
-                        className={`font-bold rounded-xl text-xs px-3 py-1.5 transition-all cursor-pointer flex items-center gap-1.5 disabled:opacity-40 border ${
-                          cat.is_active
-                            ? 'bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 border-rose-500/20'
-                            : 'bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
-                        }`}
-                      >
-                        {actionBusyUuid === cat.uuid ? (
-                          <Loader2 className="size-3.5 animate-spin" />
-                        ) : cat.is_active ? (
-                          <Ban className="size-3.5" />
-                        ) : (
-                          <RotateCcw className="size-3.5" />
-                        )}
-                        {cat.is_active ? 'Disable' : 'Enable'}
-                      </button>
-
-                      <button
-                        onClick={() => setDeleteTarget(cat)}
-                        className="bg-card hover:bg-rose-500/10 hover:text-rose-500 text-muted-foreground font-bold rounded-xl text-xs px-2.5 py-1.5 border border-border/50 hover:border-rose-500/20 transition-all cursor-pointer"
-                        title="Delete category"
-                      >
-                        <Trash2 className="size-3.5" />
-                      </button>
-                    </div>
-                  </div>
                 </motion.div>
               ))
             )}
@@ -565,20 +366,19 @@ export default function TaskCategories({ onAddAuditLog }: TaskCategoriesProps) {
         /* Table View */
         <div className="bg-card rounded-2xl shadow-sm border border-border/40 overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse min-w-[650px]">
+            <table className="w-full text-left border-collapse min-w-[550px]">
               <thead>
                 <tr className="bg-muted/40 border-b border-border/40 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
                   <th className="p-4">Category Name</th>
                   <th className="p-4">Slug</th>
                   <th className="p-4 text-center">Sort Order</th>
                   <th className="p-4 text-center">Status</th>
-                  <th className="p-4 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/20 text-xs sm:text-sm">
                 {filteredCategories.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="p-12 text-center text-muted-foreground">
+                    <td colSpan={4} className="p-12 text-center text-muted-foreground">
                       No categories found matching search filter.
                     </td>
                   </tr>
@@ -609,29 +409,6 @@ export default function TaskCategories({ onAddAuditLog }: TaskCategoriesProps) {
                           {cat.is_active ? 'Active' : 'Disabled'}
                         </span>
                       </td>
-                      <td className="p-4 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
-                          <button
-                            onClick={() => openEdit(cat)}
-                            className="bg-card hover:bg-muted text-foreground font-bold rounded-lg text-xs px-2.5 py-1 border border-border/50 transition-all cursor-pointer"
-                          >
-                            Edit
-                          </button>
-                          <button
-                            onClick={() => void handleToggleActive(cat)}
-                            className="bg-muted hover:bg-muted/80 text-foreground font-bold rounded-lg text-xs px-2.5 py-1 transition-all cursor-pointer"
-                          >
-                            {cat.is_active ? 'Disable' : 'Enable'}
-                          </button>
-                          <button
-                            onClick={() => setDeleteTarget(cat)}
-                            className="bg-muted hover:bg-rose-500/10 hover:text-rose-500 text-foreground font-bold rounded-lg text-xs px-2.5 py-1 transition-all cursor-pointer"
-                            title="Delete category"
-                          >
-                            <Trash2 className="size-3.5" />
-                          </button>
-                        </div>
-                      </td>
                     </tr>
                   ))
                 )}
@@ -639,137 +416,6 @@ export default function TaskCategories({ onAddAuditLog }: TaskCategoriesProps) {
             </table>
           </div>
         </div>
-      )}
-
-      {/* Modal Form */}
-      <AnimatePresence>
-        {modalMode && (
-          <div className="fixed inset-0 z-50 overflow-hidden flex items-center justify-center p-4">
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="absolute inset-0 bg-slate-950/60 backdrop-blur-xs"
-              onClick={closeModal}
-            />
-
-            <motion.div
-              initial={{ scale: 0.95, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.95, opacity: 0 }}
-              className="relative bg-card rounded-2xl p-6 shadow-2xl max-w-md w-full border border-border/40 space-y-4 z-10"
-            >
-              <div className="flex items-center justify-between">
-                <h3 className="font-heading font-bold text-base text-foreground">
-                  {modalMode === 'create' ? 'Create Task Category' : 'Edit Task Category'}
-                </h3>
-                <button onClick={closeModal} className="p-1 text-muted-foreground hover:text-foreground rounded-lg cursor-pointer">
-                  <X className="size-4" />
-                </button>
-              </div>
-
-              <form onSubmit={handleSubmit} className="space-y-4">
-                <div>
-                  <label className="text-xs font-bold text-muted-foreground uppercase block mb-1">Category Name</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Social Engagement"
-                    value={formName}
-                    onChange={(e) => handleNameChange(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="text-xs font-bold text-muted-foreground uppercase block mb-1">URL Slug</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. social-engagement"
-                    value={formSlug}
-                    onChange={(e) => {
-                      setFormSlug(e.target.value);
-                      setSlugTouched(true);
-                    }}
-                    className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none font-mono"
-                  />
-                </div>
-
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="text-xs font-bold text-muted-foreground uppercase block">Icon / Emoji</label>
-                    <span className="text-[10px] text-muted-foreground">Type name or pick preset</span>
-                  </div>
-                  <input
-                    type="text"
-                    placeholder="e.g. instagram, youtube, telegram, 📱"
-                    value={formIcon}
-                    onChange={(e) => setFormIcon(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"
-                  />
-                  {/* Preset Quick-Select Icons */}
-                  <div className="flex items-center gap-1.5 mt-2 flex-wrap">
-                    {['instagram', 'tiktok', 'telegram', 'youtube', 'heart', 'download', 'globe', 'clipboard', 'users'].map((iconPreset) => (
-                      <button
-                        key={iconPreset}
-                        type="button"
-                        onClick={() => setFormIcon(iconPreset)}
-                        className={`p-1.5 rounded-lg border transition-all cursor-pointer ${
-                          formIcon.toLowerCase().trim() === iconPreset
-                            ? 'bg-primary/10 border-primary text-primary'
-                            : 'bg-muted/40 hover:bg-muted border-border/40 text-muted-foreground hover:text-foreground'
-                        }`}
-                        title={`Select ${iconPreset}`}
-                      >
-                        <CategoryIcon icon={iconPreset} className="size-4" />
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div>
-                  <label className="text-xs font-bold text-muted-foreground uppercase block mb-1">Sort Order</label>
-                  <input
-                    type="number"
-                    placeholder="0"
-                    value={formSortOrder}
-                    onChange={(e) => setFormSortOrder(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"
-                  />
-                </div>
-
-                {formError && <div className="text-xs font-bold text-rose-500">{formError}</div>}
-
-                <div className="flex gap-2 pt-2">
-                  <button
-                    type="button"
-                    onClick={closeModal}
-                    className="flex-1 bg-muted hover:bg-muted/80 text-foreground text-xs font-bold py-2.5 rounded-xl border-none cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={formBusy}
-                    className="flex-1 bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold py-2.5 rounded-xl shadow-xs border-none cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-40"
-                  >
-                    {formBusy && <Loader2 className="size-3.5 animate-spin" />}
-                    Save Category
-                  </button>
-                </div>
-              </form>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
-
-      {deleteTarget && (
-        <ConfirmDeleteModal
-          title="Delete Task Category"
-          itemName={deleteTarget.name}
-          onConfirm={() => taskCategoryApi.delete(deleteTarget.uuid)}
-          onClose={() => setDeleteTarget(null)}
-          onDeleted={handleDeleted}
-        />
       )}
     </div>
   );

@@ -10,6 +10,9 @@ export interface Broadcast {
   message?: string | null
   status: BroadcastStatus
   channels: BroadcastChannel[]
+  is_popup: boolean
+  dismissible: boolean
+  expires_at: string | null
   scheduled_at: string | null
   sent_at: string | null
   recipient_count: number
@@ -25,6 +28,9 @@ export interface ComposeBroadcastPayload {
   channels: BroadcastChannel[]
   scheduled_at?: string
   send_now?: boolean
+  is_popup?: boolean
+  dismissible?: boolean
+  expires_at?: string
 }
 
 function list(page?: number): Promise<PaginatedResult<Broadcast[]>> {
