@@ -137,6 +137,10 @@ function revokeApiKey(sourceUuid: string, keyUuid: string): Promise<{ uuid: stri
   return apiRequest<{ uuid: string; revoked: true }>(`/admin/integration-sources/${sourceUuid}/api-keys/${keyUuid}/revoke`, { method: "POST" })
 }
 
+function deleteSource(uuid: string): Promise<void> {
+  return apiRequest<void>(`/admin/integration-sources/${uuid}/delete`, { method: "POST" })
+}
+
 export interface ListSourceFundingsParams {
   page?: number
   per_page?: number
@@ -206,6 +210,7 @@ export const integrationApi = {
   rotateWebhookSecret,
   issueApiKey,
   revokeApiKey,
+  deleteSource,
   fundings,
   listWebhooks,
   replayWebhook,

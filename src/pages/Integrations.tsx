@@ -14,8 +14,10 @@ import {
   Ban,
   Play,
   ShieldAlert,
+  Trash2,
 } from 'lucide-react';
 import { ApiError } from '../lib/apiClient';
+import { ConfirmDeleteModal } from '../components/ConfirmDeleteModal';
 import {
   integrationApi,
   type IntegrationSourceListItem,
@@ -420,6 +422,7 @@ function SourceDetailModal({ uuid, onClose, onChanged }: { uuid: string; onClose
   const [revealedKey, setRevealedKey] = useState<{ prefix: string; plaintext: string } | null>(null);
   const [revokeBusyUuid, setRevokeBusyUuid] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [deleteOpen, setDeleteOpen] = useState(false);
 
   const [fundings, setFundings] = useState<IntegrationSourceFundingItem[]>([]);
   const [fundingsPageInfo, setFundingsPageInfo] = useState<PageInfo | null>(null);
@@ -652,6 +655,20 @@ function SourceDetailModal({ uuid, onClose, onChanged }: { uuid: string; onClose
                     </pre>
                   </div>
                 )}
+
+                <div className="flex items-center justify-between bg-rose-50 dark:bg-rose-950/20 border border-rose-200 dark:border-rose-800/40 rounded-xl p-3.5">
+                  <div>
+                    <span className="text-xs font-bold text-rose-600 dark:text-rose-400 block">Delete Source</span>
+                    <span className="text-xs text-muted-foreground">Permanently remove this integration. Blocked while it still holds a funded balance.</span>
+                  </div>
+                  <button
+                    onClick={() => setDeleteOpen(true)}
+                    className="bg-card border border-rose-500/30 hover:bg-rose-500/10 text-rose-500 text-xs font-bold px-3 py-1.5 rounded-lg transition-all cursor-pointer flex items-center gap-1.5 shrink-0"
+                  >
+                    <Trash2 className="size-3.5" />
+                    Delete
+                  </button>
+                </div>
               </div>
             )}
 
@@ -839,6 +856,16 @@ function SourceDetailModal({ uuid, onClose, onChanged }: { uuid: string; onClose
           </div>
         ) : null}
       </div>
+
+      {deleteOpen && detail && (
+        <ConfirmDeleteModal
+          title="Delete Integration Source"
+          itemName={detail.name}
+          onConfirm={() => integrationApi.deleteSource(uuid)}
+          onClose={() => setDeleteOpen(false)}
+          onDeleted={() => { setDeleteOpen(false); onChanged(); onClose(); }}
+        />
+      )}
     </div>
   );
 }
