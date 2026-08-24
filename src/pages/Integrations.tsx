@@ -259,6 +259,7 @@ const API_KEY_ABILITIES = [
   { value: 'rates:read', label: 'Read Rates' },
   { value: 'fundings:create', label: 'Create Fundings' },
   { value: 'task-types:manage', label: 'Manage Task Types' },
+  { value: 'task-categories:manage', label: 'Manage Task Categories' },
 ] as const;
 
 function deriveSourceCode(name: string): string {
