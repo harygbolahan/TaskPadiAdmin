@@ -387,7 +387,7 @@ export default function App() {
 
             <Route path={TAB_ROUTES.Tasks} element={<TaskManagement onAddAuditLog={handleAddAuditLog} setActiveTab={goToTab} />} />
             <Route path={TAB_ROUTES['Task Categories']} element={<TaskCategories />} />
-            <Route path={TAB_ROUTES['Task Types']} element={<TaskTypes onAddAuditLog={handleAddAuditLog} />} />
+            <Route path={TAB_ROUTES['Task Types']} element={<TaskTypes />} />
             <Route path={TAB_ROUTES['Task Assignments']} element={<TaskAssignments />} />
             <Route path={TAB_ROUTES['Task Submissions']} element={<TaskSubmissions onAddAuditLog={handleAddAuditLog} />} />
             <Route path={TAB_ROUTES['Submission Review']} element={<SubmissionReview onAddAuditLog={handleAddAuditLog} />} />
