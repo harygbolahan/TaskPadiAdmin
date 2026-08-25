@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { AlertTriangle, Loader2, Trash2 } from 'lucide-react';
 import { ApiError } from '@/lib/apiClient';
+import { toast } from '@/lib/ToastManager';
 
 function errorMessage(err: unknown): string {
   if (err instanceof ApiError) return err.message;
@@ -27,7 +28,9 @@ export function ConfirmDeleteModal({ title, itemName, description, onConfirm, on
       await onConfirm();
       onDeleted();
     } catch (err) {
-      setError(errorMessage(err));
+      const msg = errorMessage(err);
+      setError(msg);
+      toast.error(`Failed to delete ${itemName}`, { description: msg });
     } finally {
       setBusy(false);
     }

@@ -27,6 +27,7 @@ import {
 import { motion, AnimatePresence } from 'framer-motion';
 import type { AuditLog } from '../types/admin';
 import { ApiError } from '../lib/apiClient';
+import { toast } from '../lib/ToastManager';
 import { taskApi, type TaskListItem, type TaskDetail, type TaskType, type TaskStatus } from '../lib/api/task';
 import { taskCategoryApi, type TaskCategory } from '../lib/api/taskCategory';
 import { taskTypeApi, type TaskType as TaskTypeConfig } from '../lib/api/taskType';
@@ -87,7 +88,6 @@ export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
   const [taskTypes, setTaskTypes] = useState<TaskTypeConfig[]>([]);
   const [refreshKey, setRefreshKey] = useState(0);
   const [actionBusyUuid, setActionBusyUuid] = useState<string | null>(null);
-  const [actionMessage, setActionMessage] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<TaskListItem | null>(null);
 
   // Extend-expiry / raise-slots modal
@@ -131,7 +131,11 @@ export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
         const t = await taskApi.show(selectedTaskUuid!);
         if (!cancelled) setDetailTask(t);
       } catch (err) {
-        if (!cancelled) setDetailError(errorMessage(err));
+        if (!cancelled) {
+          const msg = errorMessage(err);
+          setDetailError(msg);
+          toast.error('Failed to load task details', { description: msg });
+        }
       } finally {
         if (!cancelled) setDetailLoading(false);
       }
@@ -147,8 +151,9 @@ export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
       try {
         const data = await taskCategoryApi.list();
         setCategories(data);
-      } catch {
-        // category list failure is non-fatal
+      } catch (err) {
+        // non-fatal: filters/create-drawer just show fewer categories, but the admin should still know why
+        toast.error('Failed to load task categories', { description: errorMessage(err) });
       }
     }
     void loadCategories();
@@ -159,8 +164,9 @@ export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
       try {
         const data = await taskTypeApi.list();
         setTaskTypes(data.filter((t) => t.is_active));
-      } catch {
-        // task type list failure is non-fatal
+      } catch (err) {
+        // non-fatal: filters/create-drawer just show fewer task types, but the admin should still know why
+        toast.error('Failed to load task types', { description: errorMessage(err) });
       }
     }
     void loadTaskTypes();
@@ -195,7 +201,11 @@ export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
           setPageInfo(result.pageInfo);
         }
       } catch (err) {
-        if (!cancelled) setError(errorMessage(err));
+        if (!cancelled) {
+          const msg = errorMessage(err);
+          setError(msg);
+          toast.error('Failed to load task campaigns', { description: msg });
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -232,10 +242,10 @@ export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
     try {
       if (task.status === 'LIVE') {
         await taskApi.pause(task.uuid);
-        setActionMessage(`Task "${task.title}" paused.`);
+        toast.success(`Task "${task.title}" paused`);
       } else {
         await taskApi.resume(task.uuid);
-        setActionMessage(`Task "${task.title}" resumed.`);
+        toast.success(`Task "${task.title}" resumed`);
       }
       onAddAuditLog({
         id: generateAuditId(),
@@ -247,10 +257,9 @@ export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
       });
       setRefreshKey((k) => k + 1);
     } catch (err) {
-      setActionMessage(errorMessage(err));
+      toast.error(task.status === 'LIVE' ? 'Failed to pause task' : 'Failed to resume task', { description: errorMessage(err) });
     } finally {
       setActionBusyUuid(null);
-      setTimeout(() => setActionMessage(''), 3500);
     }
   }
 
@@ -258,7 +267,7 @@ export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
     setActionBusyUuid(task.uuid);
     try {
       await taskApi.publish(task.uuid);
-      setActionMessage(`Task "${task.title}" published.`);
+      toast.success(`Task "${task.title}" published`);
       onAddAuditLog({
         id: generateAuditId(),
         action: 'Publish Task',
@@ -269,10 +278,9 @@ export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
       });
       setRefreshKey((k) => k + 1);
     } catch (err) {
-      setActionMessage(errorMessage(err));
+      toast.error('Failed to publish task', { description: errorMessage(err) });
     } finally {
       setActionBusyUuid(null);
-      setTimeout(() => setActionMessage(''), 3500);
     }
   }
 
@@ -281,7 +289,7 @@ export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
     setActionBusyUuid(task.uuid);
     try {
       await taskApi.cancel(task.uuid);
-      setActionMessage(`Task "${task.title}" cancelled.`);
+      toast.success(`Task "${task.title}" cancelled`);
       onAddAuditLog({
         id: generateAuditId(),
         action: 'Cancel Task',
@@ -292,16 +300,15 @@ export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
       });
       setRefreshKey((k) => k + 1);
     } catch (err) {
-      setActionMessage(errorMessage(err));
+      toast.error('Failed to cancel task', { description: errorMessage(err) });
     } finally {
       setActionBusyUuid(null);
-      setTimeout(() => setActionMessage(''), 3500);
     }
   }
 
   function handleDeleted() {
     if (deleteTarget) {
-      setActionMessage(`Task "${deleteTarget.title}" deleted.`);
+      toast.success(`Task "${deleteTarget.title}" deleted`);
       onAddAuditLog({
         id: generateAuditId(),
         action: 'Delete Task',
@@ -314,7 +321,6 @@ export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
     if (selectedTaskUuid === deleteTarget?.uuid) setSelectedTaskUuid(null);
     setDeleteTarget(null);
     setRefreshKey((k) => k + 1);
-    setTimeout(() => setActionMessage(''), 3500);
   }
 
   function openFieldModal(task: TaskListItem, kind: 'extend' | 'raise' | 'url') {
@@ -336,7 +342,7 @@ export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
       if (fieldModal.kind === 'extend') {
         const iso = new Date(val).toISOString();
         await taskApi.extendExpiry(fieldModal.task.uuid, iso);
-        setActionMessage(`Extended expiry date for "${fieldModal.task.title}".`);
+        toast.success(`Extended expiry date for "${fieldModal.task.title}"`);
       } else if (fieldModal.kind === 'raise') {
         const delta = parseInt(val, 10);
         if (!Number.isFinite(delta) || delta <= 0) {
@@ -345,19 +351,20 @@ export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
           return;
         }
         await taskApi.raiseSlots(fieldModal.task.uuid, delta);
-        setActionMessage(`Added ${delta} extra slots for "${fieldModal.task.title}".`);
+        toast.success(`Added ${delta} extra slots for "${fieldModal.task.title}"`);
       } else {
         await taskApi.update(fieldModal.task.uuid, { target_url: val });
-        setActionMessage(`Updated target URL for "${fieldModal.task.title}".`);
+        toast.success(`Updated target URL for "${fieldModal.task.title}"`);
       }
       setFieldModal(null);
       setFieldValue('');
       setRefreshKey((k) => k + 1);
     } catch (err) {
-      setFieldError(errorMessage(err));
+      const msg = errorMessage(err);
+      setFieldError(msg);
+      toast.error('Failed to update task', { description: msg });
     } finally {
       setFieldBusy(false);
-      setTimeout(() => setActionMessage(''), 3500);
     }
   }
 
@@ -394,6 +401,7 @@ export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
         status: 'Success',
       });
 
+      toast.success(`Task "${newTitle.trim()}" created`);
       setIsCreatorOpen(false);
       setNewTitle('');
       setNewInstructions('');
@@ -404,7 +412,9 @@ export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
       setNewExpiresAt('');
       setRefreshKey((k) => k + 1);
     } catch (err) {
-      setCreatorError(errorMessage(err));
+      const msg = errorMessage(err);
+      setCreatorError(msg);
+      toast.error('Failed to create task', { description: msg });
     } finally {
       setCreatorBusy(false);
     }
@@ -594,12 +604,6 @@ export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
             </button>
           )}
         </div>
-
-        {actionMessage && (
-          <div className="bg-emerald-50/80 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-400 rounded-xl p-3 text-xs font-semibold">
-            {actionMessage}
-          </div>
-        )}
       </div>
 
       {error && (

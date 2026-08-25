@@ -17,6 +17,7 @@ import {
 import { motion, AnimatePresence } from 'framer-motion';
 import type { AuditLog } from '../types/admin';
 import { ApiError } from '../lib/apiClient';
+import { toast } from '../lib/ToastManager';
 import {
   submissionApi,
   type SubmissionListItem,
@@ -55,8 +56,6 @@ export default function SubmissionReview({ onAddAuditLog }: SubmissionReviewProp
   const [activeSub, setActiveSub] = useState<SubmissionDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState('');
-  const [_claimConflict, setClaimConflict] = useState(false);
-  void _claimConflict;
   const [proofBlobs, setProofBlobs] = useState<Record<string, string>>({});
 
   const [zoomProof, setZoomProof] = useState<string | null>(null);
@@ -64,7 +63,6 @@ export default function SubmissionReview({ onAddAuditLog }: SubmissionReviewProp
   const [reasonCode, setReasonCode] = useState<RejectionReasonCode>('PROOF_UNREADABLE');
   const [reviewNote, setReviewNote] = useState('');
   const [actionBusy, setActionBusy] = useState(false);
-  const [successMsg, setSuccessMsg] = useState('');
 
   const activeUuid = queue[activeIndex]?.uuid ?? null;
 
@@ -80,7 +78,11 @@ export default function SubmissionReview({ onAddAuditLog }: SubmissionReviewProp
           setActiveIndex(0);
         }
       } catch (err) {
-        if (!cancelled) setQueueError(errorMessage(err));
+        if (!cancelled) {
+          const msg = errorMessage(err);
+          setQueueError(msg);
+          toast.error('Failed to load review queue', { description: msg });
+        }
       } finally {
         if (!cancelled) setQueueLoading(false);
       }
@@ -97,7 +99,6 @@ export default function SubmissionReview({ onAddAuditLog }: SubmissionReviewProp
     async function load(uuid: string) {
       setDetailLoading(true);
       setDetailError('');
-      setClaimConflict(false);
       try {
         const detail = await submissionApi.show(uuid);
         if (cancelled) return;
@@ -105,8 +106,13 @@ export default function SubmissionReview({ onAddAuditLog }: SubmissionReviewProp
 
         try {
           await submissionApi.claim(uuid);
-        } catch {
-          if (!cancelled) setClaimConflict(true);
+        } catch (claimErr) {
+          if (!cancelled) {
+            const msg = errorMessage(claimErr);
+            toast.warning('Could not claim this submission', {
+              description: `${msg} You may be viewing data another admin is also reviewing.`,
+            });
+          }
         }
 
         const newBlobs: Record<string, string> = {};
@@ -116,13 +122,17 @@ export default function SubmissionReview({ onAddAuditLog }: SubmissionReviewProp
               const blobUrl = await submissionApi.fetchProofBlob(uuid, item.uuid);
               newBlobs[item.uuid] = blobUrl;
             } catch {
-              // fallback handling
+              // fallback handling: UI already shows a "preview unavailable" placeholder for this proof
             }
           }
         }
         if (!cancelled) setProofBlobs(newBlobs);
       } catch (err) {
-        if (!cancelled) setDetailError(errorMessage(err));
+        if (!cancelled) {
+          const msg = errorMessage(err);
+          setDetailError(msg);
+          toast.error('Failed to load submission details', { description: msg });
+        }
       } finally {
         if (!cancelled) setDetailLoading(false);
       }
@@ -131,11 +141,14 @@ export default function SubmissionReview({ onAddAuditLog }: SubmissionReviewProp
     void load(activeUuid);
     return () => {
       cancelled = true;
-      void submissionApi.release(activeUuid).catch(() => {});
+      void submissionApi.release(activeUuid).catch((releaseErr: unknown) => {
+        // Best-effort cleanup; surface it since a stuck claim silently blocks other admins from reviewing this submission.
+        toast.error('Failed to release submission claim', { description: errorMessage(releaseErr) });
+      });
     };
   }, [activeUuid]);
 
-  function advanceQueue(approved: boolean, detailsStr: string) {
+  function advanceQueue(approved: boolean, detailsStr: string, successTitle: string) {
     onAddAuditLog({
       id: generateAuditId(),
       action: approved ? 'Approve Submission' : 'Reject/Escalate Submission',
@@ -145,8 +158,7 @@ export default function SubmissionReview({ onAddAuditLog }: SubmissionReviewProp
       status: approved ? 'Success' : 'Warning',
     });
 
-    setSuccessMsg(approved ? 'Submission Approved ✓' : 'Submission Processed');
-    setTimeout(() => setSuccessMsg(''), 2500);
+    toast.success(successTitle);
 
     const remaining = queue.filter((_, idx) => idx !== activeIndex);
     setQueue(remaining);
@@ -163,9 +175,11 @@ export default function SubmissionReview({ onAddAuditLog }: SubmissionReviewProp
     setActionBusy(true);
     try {
       await submissionApi.approve(activeSub.uuid);
-      advanceQueue(true, `Approved submission ${activeSub.uuid} for task "${activeSub.task?.title ?? 'Unknown'}".`);
+      advanceQueue(true, `Approved submission ${activeSub.uuid} for task "${activeSub.task?.title ?? 'Unknown'}".`, 'Submission approved');
     } catch (err) {
-      setDetailError(errorMessage(err));
+      const msg = errorMessage(err);
+      setDetailError(msg);
+      toast.error('Failed to approve submission', { description: msg });
     } finally {
       setActionBusy(false);
     }
@@ -180,13 +194,15 @@ export default function SubmissionReview({ onAddAuditLog }: SubmissionReviewProp
           rejection_reason_code: reasonCode,
           review_note: reviewNote.trim() || undefined,
         });
-        advanceQueue(false, `Rejected submission ${activeSub.uuid} (${reasonCode}).`);
+        advanceQueue(false, `Rejected submission ${activeSub.uuid} (${reasonCode}).`, 'Submission rejected');
       } else {
         await submissionApi.escalate(activeSub.uuid, reviewNote.trim() || '');
-        advanceQueue(false, `Escalated submission ${activeSub.uuid}.`);
+        advanceQueue(false, `Escalated submission ${activeSub.uuid}.`, 'Submission escalated');
       }
     } catch (err) {
-      setDetailError(errorMessage(err));
+      const msg = errorMessage(err);
+      setDetailError(msg);
+      toast.error(actionType === 'reject' ? 'Failed to reject submission' : 'Failed to escalate submission', { description: msg });
     } finally {
       setActionBusy(false);
     }
@@ -254,12 +270,6 @@ export default function SubmissionReview({ onAddAuditLog }: SubmissionReviewProp
           </div>
         </div>
       </div>
-
-      {successMsg && (
-        <div className="bg-emerald-50/90 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 p-3.5 rounded-2xl text-sm font-bold text-center border border-emerald-200">
-          {successMsg}
-        </div>
-      )}
 
       {/* Main Review Console */}
       {queueLoading ? (

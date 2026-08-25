@@ -36,6 +36,7 @@ import {
 import { motion, AnimatePresence } from 'framer-motion';
 import type { AuditLog } from '../types/admin';
 import { ApiError } from '../lib/apiClient';
+import { toast } from '../lib/ToastManager';
 import {
   workerApi,
   type WorkerListItem,
@@ -173,7 +174,6 @@ export default function WorkerManagement({ onAddAuditLog }: WorkerManagementProp
 
   // Resend verification / password reset
   const [resendBusy, setResendBusy] = useState<'verification' | 'password' | null>(null);
-  const [resendMessage, setResendMessage] = useState('');
 
   // Edit profile form
   const [showEditProfile, setShowEditProfile] = useState(false);
@@ -403,6 +403,13 @@ export default function WorkerManagement({ onAddAuditLog }: WorkerManagementProp
       status: failed === 0 ? 'Success' : 'Warning',
     });
     setBulkMessage(`${action}: ${succeeded} succeeded${failed ? `, ${failed} failed` : ''}.`);
+    if (failed === 0) {
+      toast.success(`${action}: ${succeeded} worker${succeeded === 1 ? '' : 's'} succeeded`);
+    } else {
+      toast.warning(`${action}: ${succeeded} succeeded, ${failed} failed`, {
+        description: 'Check the affected workers and retry the failed ones individually.',
+      });
+    }
     setSelectedWorkers([]);
     setBulkPrompt(null);
     setBulkReason('');
@@ -459,10 +466,13 @@ export default function WorkerManagement({ onAddAuditLog }: WorkerManagementProp
         timestamp: new Date().toISOString(),
         status: 'Success',
       });
+      toast.success(`${meta.label} succeeded`);
       setActionPrompt(null);
       setActionReason('');
     } catch (err) {
-      setActionError(errorMessage(err));
+      const msg = errorMessage(err);
+      setActionError(msg);
+      toast.error(`${meta.label} failed`, { description: msg });
     } finally {
       setActionBusy(false);
     }
@@ -497,12 +507,15 @@ export default function WorkerManagement({ onAddAuditLog }: WorkerManagementProp
         timestamp: new Date().toISOString(),
         status: 'Success',
       });
+      toast.success('Risk score adjusted');
       setShowAdjustRisk(false);
       setRiskDelta('');
       setRiskReason('');
       setRiskStanding('');
     } catch (err) {
-      setRiskError(errorMessage(err));
+      const msg = errorMessage(err);
+      setRiskError(msg);
+      toast.error('Failed to adjust risk score', { description: msg });
     } finally {
       setRiskBusy(false);
     }
@@ -549,9 +562,12 @@ export default function WorkerManagement({ onAddAuditLog }: WorkerManagementProp
         timestamp: new Date().toISOString(),
         status: 'Success',
       });
+      toast.success('Worker profile updated');
       setShowEditProfile(false);
     } catch (err) {
-      setProfileError(errorMessage(err));
+      const msg = errorMessage(err);
+      setProfileError(msg);
+      toast.error('Failed to update worker profile', { description: msg });
     } finally {
       setProfileBusy(false);
     }
@@ -572,8 +588,13 @@ export default function WorkerManagement({ onAddAuditLog }: WorkerManagementProp
         timestamp: new Date().toISOString(),
         status: 'Warning',
       });
+      // Deliberately not including the password itself in the toast (avoids leaking it into notification history/screenshots) —
+      // it is already shown in the modal.
+      toast.success('Password reset');
     } catch (err) {
-      setPasswordError(errorMessage(err));
+      const msg = errorMessage(err);
+      setPasswordError(msg);
+      toast.error('Failed to reset password', { description: msg });
     } finally {
       setPasswordBusy(false);
     }
@@ -591,12 +612,13 @@ export default function WorkerManagement({ onAddAuditLog }: WorkerManagementProp
     try {
       if (kind === 'verification') await workerApi.resendVerification(activeWorkerUuid);
       else await workerApi.resendPasswordReset(activeWorkerUuid);
-      setResendMessage(kind === 'verification' ? 'Verification prompt resent successfully.' : 'Password reset link sent.');
+      toast.success(kind === 'verification' ? 'Verification prompt resent' : 'Password reset link sent');
     } catch (err) {
-      setResendMessage(errorMessage(err));
+      toast.error(kind === 'verification' ? 'Failed to resend verification prompt' : 'Failed to send password reset link', {
+        description: errorMessage(err),
+      });
     } finally {
       setResendBusy(null);
-      setTimeout(() => setResendMessage(''), 3500);
     }
   }
 
@@ -609,8 +631,11 @@ export default function WorkerManagement({ onAddAuditLog }: WorkerManagementProp
         const list = (prev.social as WorkerSocialAccount[] | undefined) ?? [];
         return { ...prev, social: list.map((a) => (a.uuid === accountUuid ? { ...a, status: 'VERIFIED' } : a)) };
       });
+      toast.success('Social account verified');
     } catch (err) {
-      setTabError(errorMessage(err));
+      const msg = errorMessage(err);
+      setTabError(msg);
+      toast.error('Failed to verify social account', { description: msg });
     } finally {
       setSocialBusyUuid(null);
     }
@@ -625,10 +650,13 @@ export default function WorkerManagement({ onAddAuditLog }: WorkerManagementProp
         const list = (prev.bank as WorkerBankAccount[] | undefined) ?? [];
         return { ...prev, bank: list.map((a) => (a.uuid === accountUuid ? { ...a, status: 'VERIFIED' } : a)) };
       });
+      toast.success('Bank mismatch override applied');
       setBankOverridePrompt(null);
       setBankOverrideReason('');
     } catch (err) {
-      setTabError(errorMessage(err));
+      const msg = errorMessage(err);
+      setTabError(msg);
+      toast.error('Failed to override bank mismatch', { description: msg });
     } finally {
       setBankOverrideBusy(false);
     }
@@ -1400,11 +1428,6 @@ export default function WorkerManagement({ onAddAuditLog }: WorkerManagementProp
                             Resend Password Reset Link
                           </button>
                         </div>
-                        {resendMessage && (
-                          <div className="text-xs font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/30 p-2.5 rounded-xl text-center">
-                            {resendMessage}
-                          </div>
-                        )}
                       </div>
 
                       {/* Wallet Quick Overview */}

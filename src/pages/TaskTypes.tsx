@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ApiError } from '../lib/apiClient';
+import { toast } from '../lib/ToastManager';
 import { taskTypeApi, type TaskType } from '../lib/api/taskType';
 
 function errorMessage(err: unknown): string {
@@ -41,7 +42,11 @@ export default function TaskTypes() {
         const data = await taskTypeApi.list();
         if (!cancelled) setTypes(data);
       } catch (err) {
-        if (!cancelled) setError(errorMessage(err));
+        if (!cancelled) {
+          const msg = errorMessage(err);
+          setError(msg);
+          toast.error('Failed to load task types', { description: msg });
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }

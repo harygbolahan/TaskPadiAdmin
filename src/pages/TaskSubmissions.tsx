@@ -21,6 +21,7 @@ import {
 import { motion, AnimatePresence } from 'framer-motion';
 import type { AuditLog } from '../types/admin';
 import { ApiError } from '../lib/apiClient';
+import { toast } from '../lib/ToastManager';
 import {
   submissionApi,
   type SubmissionListItem,
@@ -128,7 +129,11 @@ export default function TaskSubmissions({ onAddAuditLog }: TaskSubmissionsProps)
           setPageInfo(result.pageInfo);
         }
       } catch (err) {
-        if (!cancelled) setError(errorMessage(err));
+        if (!cancelled) {
+          const msg = errorMessage(err);
+          setError(msg);
+          toast.error('Failed to load submissions', { description: msg });
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -176,7 +181,11 @@ export default function TaskSubmissions({ onAddAuditLog }: TaskSubmissionsProps)
         }
         if (!cancelled) setProofBlobs(newBlobs);
       } catch (err) {
-        if (!cancelled) setDetailError(errorMessage(err));
+        if (!cancelled) {
+          const msg = errorMessage(err);
+          setDetailError(msg);
+          toast.error('Failed to load submission details', { description: msg });
+        }
       } finally {
         if (!cancelled) setDetailLoading(false);
       }
@@ -186,14 +195,18 @@ export default function TaskSubmissions({ onAddAuditLog }: TaskSubmissionsProps)
     return () => {
       cancelled = true;
       if (activeUuid) {
-        void submissionApi.release(activeUuid).catch(() => {});
+        void submissionApi.release(activeUuid).catch((releaseErr: unknown) => {
+          toast.error('Failed to release submission claim', { description: errorMessage(releaseErr) });
+        });
       }
     };
   }, [activeUuid]);
 
   function closeDrawer() {
     if (activeUuid) {
-      void submissionApi.release(activeUuid).catch(() => {});
+      void submissionApi.release(activeUuid).catch((releaseErr: unknown) => {
+        toast.error('Failed to release submission claim', { description: errorMessage(releaseErr) });
+      });
     }
     setActiveUuid(null);
     setActionType(null);
@@ -213,10 +226,13 @@ export default function TaskSubmissions({ onAddAuditLog }: TaskSubmissionsProps)
         timestamp: new Date().toISOString(),
         status: 'Success',
       });
+      toast.success('Submission approved');
       closeDrawer();
       setRefreshKey((k) => k + 1);
     } catch (err) {
-      setDetailError(errorMessage(err));
+      const msg = errorMessage(err);
+      setDetailError(msg);
+      toast.error('Failed to approve submission', { description: msg });
     } finally {
       setActionBusy(false);
     }
@@ -250,10 +266,13 @@ export default function TaskSubmissions({ onAddAuditLog }: TaskSubmissionsProps)
           status: 'Warning',
         });
       }
+      toast.success(actionType === 'reject' ? 'Submission rejected' : 'Submission escalated');
       closeDrawer();
       setRefreshKey((k) => k + 1);
     } catch (err) {
-      setDetailError(errorMessage(err));
+      const msg = errorMessage(err);
+      setDetailError(msg);
+      toast.error(actionType === 'reject' ? 'Failed to reject submission' : 'Failed to escalate submission', { description: msg });
     } finally {
       setActionBusy(false);
     }
@@ -272,10 +291,13 @@ export default function TaskSubmissions({ onAddAuditLog }: TaskSubmissionsProps)
         timestamp: new Date().toISOString(),
         status: 'Success',
       });
+      toast.success(`${res.queued} submission${res.queued === 1 ? '' : 's'} queued for approval`);
       setSelectedUuids([]);
       setRefreshKey((k) => k + 1);
     } catch (err) {
-      setError(errorMessage(err));
+      const msg = errorMessage(err);
+      setError(msg);
+      toast.error('Bulk approve failed', { description: msg });
     } finally {
       setBulkBusy(false);
     }
@@ -294,12 +316,15 @@ export default function TaskSubmissions({ onAddAuditLog }: TaskSubmissionsProps)
         timestamp: new Date().toISOString(),
         status: 'Warning',
       });
+      toast.success(`${res.queued} submission${res.queued === 1 ? '' : 's'} queued for rejection`);
       setSelectedUuids([]);
       setIsBulkRejecting(false);
       setBulkNote('');
       setRefreshKey((k) => k + 1);
     } catch (err) {
-      setError(errorMessage(err));
+      const msg = errorMessage(err);
+      setError(msg);
+      toast.error('Bulk reject failed', { description: msg });
     } finally {
       setBulkBusy(false);
     }
