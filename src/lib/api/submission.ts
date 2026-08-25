@@ -47,6 +47,7 @@ export interface SubmissionListItem {
   flags: SubmissionFlag[]
   is_flagged?: boolean
   ai_verdict?: SubmissionAiVerdict | null
+  reviewer?: { uuid: string; name: string } | null
 }
 
 export interface SubmissionDetail extends SubmissionListItem {

@@ -48,6 +48,7 @@ function generateAuditId(): string {
 const STATUS_TABS: { value: SubmissionStatus | 'ALL'; label: string }[] = [
   { value: 'PENDING_REVIEW', label: 'Pending' },
   { value: 'APPROVED', label: 'Approved' },
+  { value: 'AUTO_APPROVED', label: 'Auto-Approved' },
   { value: 'REJECTED', label: 'Rejected' },
   { value: 'AUTO_REJECTED', label: 'Auto-Rejected' },
   { value: 'ALL', label: 'All' },
@@ -386,7 +387,7 @@ export default function TaskSubmissions({ onAddAuditLog }: TaskSubmissionsProps)
   const metrics = useMemo(() => {
     const total = pageInfo?.total ?? submissions.length;
     const pending = submissions.filter((s) => s.status === 'PENDING_REVIEW').length;
-    const approved = submissions.filter((s) => s.status === 'APPROVED').length;
+    const approved = submissions.filter((s) => s.status === 'APPROVED' || s.status === 'AUTO_APPROVED').length;
     const rejected = submissions.filter((s) => s.status === 'REJECTED' || s.status === 'AUTO_REJECTED').length;
     return { total, pending, approved, rejected };
   }, [submissions, pageInfo]);
@@ -918,6 +919,24 @@ export default function TaskSubmissions({ onAddAuditLog }: TaskSubmissionsProps)
                               {activeSub.submitted_at ? new Date(activeSub.submitted_at).toLocaleString() : '—'}
                             </span>
                           </div>
+                          {activeSub.reward_posted && (
+                            <div className="bg-muted/20 p-2.5 rounded-xl">
+                              <span className="text-muted-foreground text-xs block">Reward Posted</span>
+                              <span className="font-semibold font-mono text-emerald-600 dark:text-emerald-400 mt-0.5 block">
+                                {activeSub.reward_posted.formatted}
+                              </span>
+                            </div>
+                          )}
+                          {activeSub.status !== 'PENDING_REVIEW' && (
+                            <div className="bg-muted/20 p-2.5 rounded-xl">
+                              <span className="text-muted-foreground text-xs block">Reviewed By</span>
+                              <span className="font-semibold text-foreground mt-0.5 block truncate">
+                                {activeSub.status === 'AUTO_APPROVED'
+                                  ? 'AI Auto-Approval Engine'
+                                  : (activeSub.reviewer?.name ?? '—')}
+                              </span>
+                            </div>
+                          )}
                         </div>
                       </div>
 
