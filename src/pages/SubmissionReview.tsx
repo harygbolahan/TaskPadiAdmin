@@ -12,7 +12,8 @@ import {
   ChevronRight,
   Flame,
   Zap,
-  RotateCcw
+  RotateCcw,
+  Bot
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import type { AuditLog } from '../types/admin';
@@ -403,6 +404,46 @@ export default function SubmissionReview({ onAddAuditLog }: SubmissionReviewProp
                     </div>
                   )}
                 </div>
+
+                {/* AI Verdict Card */}
+                {activeSub.ai_verdict && (
+                  <div className="bg-card rounded-2xl p-5 shadow-sm border border-border/40 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h3 className="font-heading font-bold text-xs text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
+                        <Bot className="size-3.5" /> AI Approval Verdict
+                      </h3>
+                      <span
+                        className={`text-[10px] font-bold uppercase px-2 py-1 rounded-full border ${
+                          activeSub.ai_verdict.verdict === 'approve'
+                            ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
+                            : activeSub.ai_verdict.verdict === 'reject'
+                              ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20'
+                              : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20'
+                        }`}
+                      >
+                        {activeSub.ai_verdict.verdict}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 bg-muted/20 p-3 rounded-xl text-xs">
+                      <div>
+                        <span className="text-muted-foreground block text-[10px] uppercase font-semibold">Confidence</span>
+                        <span className="font-bold font-mono text-foreground block mt-0.5">
+                          {activeSub.ai_verdict.confidence !== null ? `${activeSub.ai_verdict.confidence}%` : '—'}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground block text-[10px] uppercase font-semibold">Provider</span>
+                        <span className="font-bold text-foreground block mt-0.5 capitalize">{activeSub.ai_verdict.provider ?? '—'}</span>
+                      </div>
+                    </div>
+                    {activeSub.ai_verdict.reasoning && (
+                      <div className="bg-muted/10 p-3 rounded-xl text-xs space-y-1 border border-border/20">
+                        <span className="text-[10px] font-bold text-muted-foreground uppercase">Reasoning</span>
+                        <p className="text-muted-foreground">{activeSub.ai_verdict.reasoning}</p>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {/* Moderation Actions Card */}
                 <div className="bg-card rounded-2xl p-5 shadow-sm border border-border/40 space-y-4">

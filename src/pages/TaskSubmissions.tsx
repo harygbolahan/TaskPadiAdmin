@@ -16,7 +16,8 @@ import {
   XCircle,
   Clock,
   ArrowUpRight,
-  Copy
+  Copy,
+  Bot
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import type { AuditLog } from '../types/admin';
@@ -887,6 +888,46 @@ export default function TaskSubmissions({ onAddAuditLog }: TaskSubmissionsProps)
                           </div>
                         </div>
                       </div>
+
+                      {/* AI Approval Verdict Card */}
+                      {activeSub.ai_verdict && (
+                        <div className="rounded-2xl p-4 sm:p-5 bg-card border border-border/40 shadow-xs space-y-3">
+                          <div className="flex items-center justify-between">
+                            <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
+                              <Bot className="size-3.5" /> AI Approval Verdict
+                            </h4>
+                            <span
+                              className={`text-[10px] font-bold uppercase px-2 py-1 rounded-full border ${
+                                activeSub.ai_verdict.verdict === 'approve'
+                                  ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
+                                  : activeSub.ai_verdict.verdict === 'reject'
+                                    ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20'
+                                    : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20'
+                              }`}
+                            >
+                              {activeSub.ai_verdict.verdict}
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-2 gap-3 text-xs sm:text-sm">
+                            <div className="bg-muted/20 p-2.5 rounded-xl">
+                              <span className="text-muted-foreground text-xs block">Confidence</span>
+                              <span className="font-semibold font-mono text-foreground mt-0.5 block">
+                                {activeSub.ai_verdict.confidence !== null ? `${activeSub.ai_verdict.confidence}%` : '—'}
+                              </span>
+                            </div>
+                            <div className="bg-muted/20 p-2.5 rounded-xl">
+                              <span className="text-muted-foreground text-xs block">Provider</span>
+                              <span className="font-semibold text-foreground mt-0.5 block capitalize">{activeSub.ai_verdict.provider ?? '—'}</span>
+                            </div>
+                          </div>
+                          {activeSub.ai_verdict.reasoning && (
+                            <div className="bg-muted/10 p-3 rounded-xl text-xs border border-border/20">
+                              <span className="text-[10px] font-bold text-muted-foreground uppercase block mb-1">Reasoning</span>
+                              <p className="text-muted-foreground">{activeSub.ai_verdict.reasoning}</p>
+                            </div>
+                          )}
+                        </div>
+                      )}
 
                       {/* Proof Items Display */}
                       <div className="space-y-3">

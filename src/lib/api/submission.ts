@@ -26,6 +26,14 @@ export interface SubmissionFlag {
   context: Record<string, unknown> | null
 }
 
+export interface SubmissionAiVerdict {
+  verdict: "approve" | "reject" | "uncertain"
+  confidence: number | null
+  provider: string | null
+  reasoning: string | null
+  evaluated_at: string | null
+}
+
 export interface SubmissionListItem {
   uuid: string
   attempt_number: number
@@ -38,6 +46,7 @@ export interface SubmissionListItem {
   worker?: { uuid: string; name: string; email?: string }
   flags: SubmissionFlag[]
   is_flagged?: boolean
+  ai_verdict?: SubmissionAiVerdict | null
 }
 
 export interface SubmissionDetail extends SubmissionListItem {
