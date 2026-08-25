@@ -17,7 +17,8 @@ import {
   Clock,
   ArrowUpRight,
   Copy,
-  Bot
+  Bot,
+  Sparkles
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import type { AuditLog } from '../types/admin';
@@ -65,6 +66,7 @@ function statusBadgeClasses(status: SubmissionStatus): string {
     case 'PENDING_REVIEW':
       return 'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400 border border-amber-200/50 dark:border-amber-800/40';
     case 'APPROVED':
+    case 'AUTO_APPROVED':
       return 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400 border border-emerald-200/50 dark:border-emerald-800/40';
     case 'REJECTED':
     case 'AUTO_REJECTED':
@@ -104,6 +106,7 @@ export default function TaskSubmissions({ onAddAuditLog }: TaskSubmissionsProps)
   const [reasonCode, setReasonCode] = useState<RejectionReasonCode>('PROOF_UNREADABLE');
   const [reviewNote, setReviewNote] = useState('');
   const [actionBusy, setActionBusy] = useState(false);
+  const [aiRetryBusy, setAiRetryBusy] = useState(false);
 
   // Bulk moderation
   const [isBulkRejecting, setIsBulkRejecting] = useState(false);
@@ -236,6 +239,35 @@ export default function TaskSubmissions({ onAddAuditLog }: TaskSubmissionsProps)
       toast.error('Failed to approve submission', { description: msg });
     } finally {
       setActionBusy(false);
+    }
+  }
+
+  async function handleRetryAi() {
+    if (!activeSub) return;
+    setAiRetryBusy(true);
+    try {
+      const detail = await submissionApi.reevaluateAi(activeSub.uuid);
+      if (detail.status !== 'PENDING_REVIEW') {
+        // The AI was confident enough this time to auto-approve — same outcome as a manual approve.
+        onAddAuditLog({
+          id: generateAuditId(),
+          action: 'AI Auto-Approved Submission',
+          details: `AI auto-approved submission ${detail.uuid} for task "${detail.task?.title ?? 'Unknown'}" on retry.`,
+          adminName: 'Super Admin',
+          timestamp: new Date().toISOString(),
+          status: 'Success',
+        });
+        toast.success('AI auto-approved on retry');
+        closeDrawer();
+        setRefreshKey((k) => k + 1);
+        return;
+      }
+      setActiveSub(detail);
+      toast.success('AI re-evaluated the submission');
+    } catch (err) {
+      toast.error('Failed to re-run AI reasoning', { description: errorMessage(err) });
+    } finally {
+      setAiRetryBusy(false);
     }
   }
 
@@ -925,6 +957,16 @@ export default function TaskSubmissions({ onAddAuditLog }: TaskSubmissionsProps)
                               <span className="text-[10px] font-bold text-muted-foreground uppercase block mb-1">Reasoning</span>
                               <p className="text-muted-foreground">{activeSub.ai_verdict.reasoning}</p>
                             </div>
+                          )}
+                          {activeSub.status === 'PENDING_REVIEW' && (
+                            <button
+                              onClick={() => void handleRetryAi()}
+                              disabled={aiRetryBusy}
+                              className="w-full bg-violet-500/10 hover:bg-violet-500/20 text-violet-600 dark:text-violet-400 text-xs font-bold py-2 rounded-xl border border-violet-500/20 transition-all cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-40"
+                            >
+                              {aiRetryBusy ? <Loader2 className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5" />}
+                              Retry AI Reasoning
+                            </button>
                           )}
                         </div>
                       )}

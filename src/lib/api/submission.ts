@@ -1,7 +1,7 @@
 import { apiRequest, apiRequestPaginated, getStoredToken } from "@/lib/apiClient"
 import type { PageInfo } from "@/lib/api/worker"
 
-export type SubmissionStatus = "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "AUTO_REJECTED" | "CANCELLED"
+export type SubmissionStatus = "PENDING_REVIEW" | "APPROVED" | "AUTO_APPROVED" | "REJECTED" | "AUTO_REJECTED" | "CANCELLED"
 
 export type ProofKind = "SCREENSHOT" | "TEXT" | "URL"
 
@@ -124,6 +124,10 @@ function approve(uuid: string): Promise<SubmissionDetail> {
   return apiRequest<SubmissionDetail>(`/admin/submissions/${uuid}/approve`, { method: "POST" })
 }
 
+function reevaluateAi(uuid: string): Promise<SubmissionDetail> {
+  return apiRequest<SubmissionDetail>(`/admin/submissions/${uuid}/reevaluate-ai`, { method: "POST" })
+}
+
 export interface RejectPayload {
   rejection_reason_code?: RejectionReasonCode
   reason_code?: RejectionReasonCode
@@ -181,6 +185,7 @@ export const submissionApi = {
   fetchProofBlob,
   claim,
   approve,
+  reevaluateAi,
   reject,
   revoke,
   escalate,

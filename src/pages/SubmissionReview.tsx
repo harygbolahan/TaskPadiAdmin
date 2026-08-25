@@ -13,7 +13,8 @@ import {
   Flame,
   Zap,
   RotateCcw,
-  Bot
+  Bot,
+  Sparkles
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import type { AuditLog } from '../types/admin';
@@ -64,6 +65,7 @@ export default function SubmissionReview({ onAddAuditLog }: SubmissionReviewProp
   const [reasonCode, setReasonCode] = useState<RejectionReasonCode>('PROOF_UNREADABLE');
   const [reviewNote, setReviewNote] = useState('');
   const [actionBusy, setActionBusy] = useState(false);
+  const [aiRetryBusy, setAiRetryBusy] = useState(false);
 
   const activeUuid = queue[activeIndex]?.uuid ?? null;
 
@@ -183,6 +185,25 @@ export default function SubmissionReview({ onAddAuditLog }: SubmissionReviewProp
       toast.error('Failed to approve submission', { description: msg });
     } finally {
       setActionBusy(false);
+    }
+  }
+
+  async function handleRetryAi() {
+    if (!activeSub) return;
+    setAiRetryBusy(true);
+    try {
+      const detail = await submissionApi.reevaluateAi(activeSub.uuid);
+      if (detail.status !== 'PENDING_REVIEW') {
+        // The AI was confident enough this time to auto-approve — same outcome as a manual approve.
+        advanceQueue(true, `AI auto-approved submission ${detail.uuid} for task "${detail.task?.title ?? 'Unknown'}" on retry.`, 'AI auto-approved on retry');
+        return;
+      }
+      setActiveSub(detail);
+      toast.success('AI re-evaluated the submission');
+    } catch (err) {
+      toast.error('Failed to re-run AI reasoning', { description: errorMessage(err) });
+    } finally {
+      setAiRetryBusy(false);
     }
   }
 
@@ -442,6 +463,14 @@ export default function SubmissionReview({ onAddAuditLog }: SubmissionReviewProp
                         <p className="text-muted-foreground">{activeSub.ai_verdict.reasoning}</p>
                       </div>
                     )}
+                    <button
+                      onClick={() => void handleRetryAi()}
+                      disabled={aiRetryBusy}
+                      className="w-full bg-violet-500/10 hover:bg-violet-500/20 text-violet-600 dark:text-violet-400 text-xs font-bold py-2 rounded-xl border border-violet-500/20 transition-all cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-40"
+                    >
+                      {aiRetryBusy ? <Loader2 className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5" />}
+                      Retry AI Reasoning
+                    </button>
                   </div>
                 )}
 
