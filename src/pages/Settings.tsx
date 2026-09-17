@@ -51,6 +51,7 @@ export default function Settings({ onAddAuditLog }: SettingsProps) {
   // AI Automated Task Approval Engine.
   const [aiConfidenceThreshold, setAiConfidenceThreshold] = useState('90');
   const [aiMaxRewardNaira, setAiMaxRewardNaira] = useState('0');
+  const [aiRejectConfidenceThreshold, setAiRejectConfidenceThreshold] = useState('95');
 
   // Shared Groq/Gemini provider keys — used by both the Support chat bot and
   // the AI Task Approval Engine. Same blank-input-until-typed pattern as the
@@ -76,6 +77,7 @@ export default function Settings({ onAddAuditLog }: SettingsProps) {
         if (byKey['withdrawal.max_amount_kobo']) setMaxWithdrawal(String(Number(byKey['withdrawal.max_amount_kobo'].value) / 100));
         if (byKey['ai_approval.confidence_threshold']) setAiConfidenceThreshold(String(byKey['ai_approval.confidence_threshold'].value));
         if (byKey['ai_approval.max_reward_kobo']) setAiMaxRewardNaira(String(Number(byKey['ai_approval.max_reward_kobo'].value) / 100));
+        if (byKey['ai_approval.reject_confidence_threshold']) setAiRejectConfidenceThreshold(String(byKey['ai_approval.reject_confidence_threshold'].value));
 
         const tiers = byKey['withdrawal.fee_tiers']?.value as { max_amount_kobo: number | null; fee_kobo: number }[] | undefined;
         if (tiers && tiers.length === 3) {
@@ -158,6 +160,11 @@ export default function Settings({ onAddAuditLog }: SettingsProps) {
     const ok = await handleSaveSetting('ai_approval.confidence_threshold', threshold, 'integer');
     if (!ok) return;
     await handleSaveSetting('ai_approval.max_reward_kobo', Math.round(parseFloat(aiMaxRewardNaira || '0') * 100), 'integer');
+  };
+
+  const handleSaveAiRejectThreshold = async () => {
+    const threshold = Math.max(0, Math.min(100, parseInt(aiRejectConfidenceThreshold || '0', 10)));
+    await handleSaveSetting('ai_approval.reject_confidence_threshold', threshold, 'integer');
   };
 
   const handleSaveFeeTiers = async () => {
@@ -641,6 +648,69 @@ export default function Settings({ onAddAuditLog }: SettingsProps) {
                 >
                   {(savingKey === 'ai_approval.confidence_threshold' || savingKey === 'ai_approval.max_reward_kobo') ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}
                   Save AI Approval Limits
+                </button>
+              </div>
+
+              <div className="flex items-center justify-between gap-4 bg-muted/20 p-4 rounded-2xl border border-border/30">
+                <div className="min-w-0">
+                  <span className="font-bold text-sm text-foreground block">Let AI auto-reject clearly invalid submissions</span>
+                  <p className="text-[11px] text-amber-600 dark:text-amber-400 mt-1">
+                    Off by default. When on, submissions the AI is highly confident should be rejected are rejected
+                    automatically, without a human reviewer — using its own confidence threshold below, separate from
+                    the approve one, since a wrongful auto-reject denies a worker pay they may have earned.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void handleSaveSetting(
+                      'ai_approval.auto_reject_enabled',
+                      !(settings['ai_approval.auto_reject_enabled']?.value ?? false),
+                      'boolean'
+                    )
+                  }
+                  disabled={savingKey === 'ai_approval.auto_reject_enabled'}
+                  className={`shrink-0 relative w-12 h-7 rounded-full transition-all cursor-pointer border-none disabled:opacity-50 ${
+                    settings['ai_approval.auto_reject_enabled']?.value ? 'bg-emerald-500' : 'bg-muted-foreground/30'
+                  }`}
+                  title={settings['ai_approval.auto_reject_enabled']?.value ? 'On — click to turn off' : 'Off — click to turn on'}
+                >
+                  {savingKey === 'ai_approval.auto_reject_enabled' ? (
+                    <Loader2 className="size-4 animate-spin text-white absolute top-1.5 left-1/2 -translate-x-1/2" />
+                  ) : (
+                    <span
+                      className={`absolute top-1 size-5 rounded-full bg-white shadow transition-all ${
+                        settings['ai_approval.auto_reject_enabled']?.value ? 'left-6' : 'left-1'
+                      }`}
+                    />
+                  )}
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-muted-foreground uppercase block">Minimum Confidence to Auto-Reject (%)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={aiRejectConfidenceThreshold}
+                    onChange={(e) => setAiRejectConfidenceThreshold(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground border-none font-mono font-bold"
+                  />
+                  <p className="text-[11px] text-muted-foreground">Below this confidence, the submission is left for a human reviewer. The reward cap above also applies.</p>
+                </div>
+              </div>
+
+              <div className="pt-2 flex justify-end">
+                <button
+                  type="button"
+                  disabled={savingKey === 'ai_approval.reject_confidence_threshold'}
+                  onClick={() => void handleSaveAiRejectThreshold()}
+                  className="bg-primary hover:bg-primary/90 text-primary-foreground text-xs sm:text-sm font-bold px-6 py-2.5 rounded-xl shadow-xs transition-all cursor-pointer border-none flex items-center gap-2 disabled:opacity-40"
+                >
+                  {savingKey === 'ai_approval.reject_confidence_threshold' ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}
+                  Save AI Reject Threshold
                 </button>
               </div>
             </div>

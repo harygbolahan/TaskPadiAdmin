@@ -933,7 +933,9 @@ export default function TaskSubmissions({ onAddAuditLog }: TaskSubmissionsProps)
                               <span className="font-semibold text-foreground mt-0.5 block truncate">
                                 {activeSub.status === 'AUTO_APPROVED'
                                   ? 'AI Auto-Approval Engine'
-                                  : (activeSub.reviewer?.name ?? '—')}
+                                  : activeSub.status === 'AUTO_REJECTED' && activeSub.ai_verdict
+                                    ? 'AI Auto-Rejection Engine'
+                                    : (activeSub.reviewer?.name ?? '—')}
                               </span>
                             </div>
                           )}
