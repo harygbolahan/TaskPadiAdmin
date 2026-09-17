@@ -52,6 +52,7 @@ export default function Settings({ onAddAuditLog }: SettingsProps) {
   const [aiConfidenceThreshold, setAiConfidenceThreshold] = useState('90');
   const [aiMaxRewardNaira, setAiMaxRewardNaira] = useState('0');
   const [aiRejectConfidenceThreshold, setAiRejectConfidenceThreshold] = useState('95');
+  const [aiEvaluationDelayMinutes, setAiEvaluationDelayMinutes] = useState('0');
 
   // Shared Groq/Gemini provider keys — used by both the Support chat bot and
   // the AI Task Approval Engine. Same blank-input-until-typed pattern as the
@@ -78,6 +79,7 @@ export default function Settings({ onAddAuditLog }: SettingsProps) {
         if (byKey['ai_approval.confidence_threshold']) setAiConfidenceThreshold(String(byKey['ai_approval.confidence_threshold'].value));
         if (byKey['ai_approval.max_reward_kobo']) setAiMaxRewardNaira(String(Number(byKey['ai_approval.max_reward_kobo'].value) / 100));
         if (byKey['ai_approval.reject_confidence_threshold']) setAiRejectConfidenceThreshold(String(byKey['ai_approval.reject_confidence_threshold'].value));
+        if (byKey['ai_approval.evaluation_delay_minutes']) setAiEvaluationDelayMinutes(String(byKey['ai_approval.evaluation_delay_minutes'].value));
 
         const tiers = byKey['withdrawal.fee_tiers']?.value as { max_amount_kobo: number | null; fee_kobo: number }[] | undefined;
         if (tiers && tiers.length === 3) {
@@ -165,6 +167,11 @@ export default function Settings({ onAddAuditLog }: SettingsProps) {
   const handleSaveAiRejectThreshold = async () => {
     const threshold = Math.max(0, Math.min(100, parseInt(aiRejectConfidenceThreshold || '0', 10)));
     await handleSaveSetting('ai_approval.reject_confidence_threshold', threshold, 'integer');
+  };
+
+  const handleSaveAiEvaluationDelay = async () => {
+    const minutes = Math.max(0, parseInt(aiEvaluationDelayMinutes || '0', 10));
+    await handleSaveSetting('ai_approval.evaluation_delay_minutes', minutes, 'integer');
   };
 
   const handleSaveFeeTiers = async () => {
@@ -579,6 +586,33 @@ export default function Settings({ onAddAuditLog }: SettingsProps) {
                 <h2 className="text-base font-heading font-bold text-foreground flex items-center gap-2">
                   <Sparkles className="size-5 text-violet-500" /> AI Automated Task Approval Engine
                 </h2>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-muted-foreground uppercase block">Review Delay Before AI Acts (minutes)</label>
+                <div className="flex flex-col sm:flex-row gap-3 sm:items-center">
+                  <input
+                    type="number"
+                    min={0}
+                    value={aiEvaluationDelayMinutes}
+                    onChange={(e) => setAiEvaluationDelayMinutes(e.target.value)}
+                    className="w-full sm:w-40 px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground border-none font-mono font-bold"
+                  />
+                  <button
+                    type="button"
+                    disabled={savingKey === 'ai_approval.evaluation_delay_minutes'}
+                    onClick={() => void handleSaveAiEvaluationDelay()}
+                    className="bg-primary hover:bg-primary/90 text-primary-foreground text-xs sm:text-sm font-bold px-6 py-2.5 rounded-xl shadow-xs transition-all cursor-pointer border-none flex items-center gap-2 disabled:opacity-40 shrink-0"
+                  >
+                    {savingKey === 'ai_approval.evaluation_delay_minutes' ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}
+                    Save Delay
+                  </button>
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  Set to 0 (default) for the AI to evaluate a submission immediately on submit. Above 0, both
+                  auto-approve and auto-reject wait this many minutes first, giving a human reviewer a chance to act
+                  before the AI does — whichever gets there first wins.
+                </p>
               </div>
 
               <div className="flex items-center justify-between gap-4 bg-muted/20 p-4 rounded-2xl border border-border/30">
