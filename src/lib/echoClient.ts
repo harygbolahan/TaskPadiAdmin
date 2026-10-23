@@ -16,7 +16,7 @@ declare global {
 let echo: Echo<"pusher"> | null = null
 
 /**
- * Laravel Echo, bearer-token authenticated (mirrors TaskFarm's echoClient.ts
+ * Laravel Echo, bearer-token authenticated (mirrors Taskpadi's echoClient.ts
  * exactly). Echo's default authorizer assumes cookie-based XHR/CSRF, which
  * doesn't apply to this Sanctum bearer-token API. Returns null when no
  * Pusher key is configured, so callers can treat live delivery as an

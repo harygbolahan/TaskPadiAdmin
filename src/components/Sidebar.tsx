@@ -2,7 +2,6 @@ import { useState, useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
-  Compass, 
   ChevronLeft, 
   ChevronRight, 
   ChevronDown, 
@@ -31,6 +30,7 @@ import {
 import type { Submission } from '../types/admin';
 import { useAuth } from '@/context/AuthContext';
 import { TAB_ROUTES } from '@/lib/routes';
+import { BrandLogo, BrandMark } from "@/components/brand/BrandLogo";
 
 interface SidebarProps {
   submissions: Submission[];
@@ -209,22 +209,21 @@ export default function Sidebar({
         
         {/* Brand/Logo Area */}
         <div className={`flex items-center justify-between mb-8 px-2 min-h-[40px]`}>
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="p-2.5 rounded-2xl bg-primary text-primary-foreground shrink-0 shadow-sm hover:rotate-12 transition-transform duration-300">
-              <Compass className="size-5" />
-            </div>
-            {(!isCollapsed || isMobile) && (
+          <div className="flex items-center gap-2.5 min-w-0">
+            {(!isCollapsed || isMobile) ? (
               <motion.div
                 initial={{ opacity: 0, x: -10 }}
                 animate={{ opacity: 1, x: 0 }}
                 transition={{ duration: 0.2 }}
-                className="min-w-0"
+                className="flex min-w-0 items-center gap-2"
               >
-                <span className="font-heading font-extrabold text-base tracking-tight text-foreground block truncate">
-                  Tasker Admin
+                <BrandLogo className="h-8" />
+                <span className="rounded-md bg-primary/15 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-foreground">
+                  Admin
                 </span>
-               
               </motion.div>
+            ) : (
+              <BrandMark className="h-8" />
             )}
           </div>
 
@@ -323,7 +322,7 @@ export default function Sidebar({
                                   ? 'bg-rose-500 text-white' 
                                   : item.tabName === 'Withdrawals' 
                                     ? 'bg-amber-500 text-white'
-                                    : 'bg-primary text-white animate-pulse'
+                                    : 'bg-primary text-primary-foreground animate-pulse'
                               }`}>
                                 {badgeCount}
                               </span>

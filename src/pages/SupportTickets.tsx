@@ -106,7 +106,7 @@ function AttachmentImage({ ticketUuid, message }: { ticketUuid: string; message:
 function MessageBubble({ ticketUuid, message }: { ticketUuid: string; message: AdminSupportMessage }) {
   const isAdmin = message.sender_type === 'ADMIN';
   const isBot = message.sender_type === 'BOT';
-  const label = isBot ? 'TaskFarm Assistant' : isAdmin ? (message.sender_name ?? 'You') : (message.sender_name ?? 'Worker');
+  const label = isBot ? 'Taskpadi Assistant' : isAdmin ? (message.sender_name ?? 'You') : (message.sender_name ?? 'Worker');
   const Icon = isBot ? Sparkles : isAdmin ? Headset : UserIcon;
 
   return (

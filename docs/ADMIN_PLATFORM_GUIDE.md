@@ -1,6 +1,6 @@
-# TaskFarmAdmin — Admin Platform Guide
+# TaskPadiAdmin — Admin Platform Guide
 
-TaskFarmAdmin is the operations console for TaskFarm: it's how staff manage workers, publish and moderate tasks, review proof-of-completion submissions, approve payouts, tune the rewards/gamification system, and monitor platform health. There's no URL routing inside the app — the sidebar switches between pages within one screen.
+TaskPadiAdmin is the operations console for Taskpadi: it's how staff manage workers, publish and moderate tasks, review proof-of-completion submissions, approve payouts, tune the rewards/gamification system, and monitor platform health. There's no URL routing inside the app — the sidebar switches between pages within one screen.
 
 This guide covers every page reachable from the sidebar, grouped the same way the sidebar groups them, plus a **Known Limitations** section at the end — read that before relying on a feature that isn't listed as fully live.
 

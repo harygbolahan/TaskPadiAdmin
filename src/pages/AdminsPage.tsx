@@ -433,7 +433,7 @@ export default function AdminsPage() {
                   <label className="text-xs font-bold text-muted-foreground uppercase block mb-1">Email Address</label>
                   <input
                     type="email"
-                    placeholder="admin@taskfarm.app"
+                    placeholder="admin@taskpadi.ng"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     className="w-full px-3.5 py-2.5 rounded-xl text-xs sm:text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none font-mono"

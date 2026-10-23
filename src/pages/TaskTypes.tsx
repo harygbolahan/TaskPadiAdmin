@@ -23,7 +23,7 @@ function errorMessage(err: unknown): string {
 /**
  * Read-only mirror. CampaignHQ owns campaign type creation entirely —
  * every CampaignType created or edited there pushes here instantly. This
- * screen exists so a TaskFarm admin can see what exists and its synced
+ * screen exists so a Taskpadi admin can see what exists and its synced
  * payout rate, not to author it.
  */
 export default function TaskTypes() {

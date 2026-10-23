@@ -285,7 +285,7 @@ export default function PlatformAnalytics({ setActiveTab }: PlatformAnalyticsPro
             Platform Analytics
           </h1>
           <p className="text-xs sm:text-sm text-muted-foreground mt-0.5 sm:mt-1">
-            Live operational view of TaskFarm queues, worker activity, and payouts.
+            Live operational view of Taskpadi queues, worker activity, and payouts.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 shrink-0 self-start sm:self-auto">

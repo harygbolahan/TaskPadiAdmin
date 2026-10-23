@@ -1024,7 +1024,7 @@ export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
                     <label className="text-xs font-bold text-muted-foreground uppercase block mb-1">Task Campaign Title</label>
                     <input
                       type="text"
-                      placeholder="e.g. Follow @taskfarm_official on Instagram"
+                      placeholder="e.g. Follow @taskpadi_official on Instagram"
                       value={newTitle}
                       onChange={(e) => setNewTitle(e.target.value)}
                       className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"

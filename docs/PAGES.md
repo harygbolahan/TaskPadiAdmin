@@ -1,4 +1,4 @@
-# TaskFarmAdmin — Page Directory
+# TaskPadiAdmin — Page Directory
 
 Sidebar tab → component mapping and page tabs live in [App.tsx](../src/App.tsx). All 28 page components under `src/pages/` are wired to live backend APIs (`src/lib/api/*`) — none read from `src/data/mockData.ts` anymore. Three sections (`Support Tickets`, `API Logs`, `System Health`) are rendered inline in `App.tsx` rather than as separate page files; the first two still use local mock state.
 

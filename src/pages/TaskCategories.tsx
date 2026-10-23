@@ -139,7 +139,7 @@ function CopyableUuid({ uuid, className = '' }: { uuid: string; className?: stri
 /**
  * Read-only mirror. CampaignHQ owns platform/category creation entirely —
  * every Platform created or edited there pushes here instantly. This screen
- * exists so a TaskFarm admin can see what exists and its synced state, not
+ * exists so a Taskpadi admin can see what exists and its synced state, not
  * to author it.
  */
 export default function TaskCategories() {

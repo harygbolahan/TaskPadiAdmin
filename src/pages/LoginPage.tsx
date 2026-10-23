@@ -1,5 +1,6 @@
 import React, { useState } from "react"
-import { ShieldCheck, Loader2 } from "lucide-react"
+import { Loader2 } from "lucide-react"
+import { BrandLogo } from "@/components/brand/BrandLogo"
 
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/context/AuthContext"
@@ -36,10 +37,8 @@ export default function LoginPage() {
     <div className="flex min-h-screen items-center justify-center bg-background px-6">
       <div className="w-full max-w-sm rounded-2xl border border-border bg-card p-8 shadow-sm">
         <div className="mb-6 flex flex-col items-center text-center">
-          <div className="mb-3 flex size-11 items-center justify-center rounded-xl bg-primary/10 text-primary">
-            <ShieldCheck className="size-5" />
-          </div>
-          <h1 className="font-heading text-lg font-semibold text-foreground">Task Farm Admin</h1>
+          <BrandLogo className="mb-4 h-10" />
+          <h1 className="font-heading text-lg font-semibold text-foreground">Admin Console</h1>
           <p className="mt-1 text-sm text-muted-foreground">Sign in with your admin credentials</p>
         </div>
 
