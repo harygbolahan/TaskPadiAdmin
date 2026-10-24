@@ -9,6 +9,8 @@ export interface AdminUser {
   full_name: string
   email: string
   role: string
+  /** Also holds the `worker` role — can sign in to the worker app with the same account. */
+  is_worker: boolean
   status: string
   two_factor_enabled: boolean
   last_login_at: string | null
@@ -26,9 +28,12 @@ function list(): Promise<AdminUser[]> {
   return apiRequest<AdminUser[]>("/admin/admins")
 }
 
-/** No password field — the backend creates the account with an unusable random password and emails a password-reset link so the invitee sets their own. */
-function create(payload: CreateAdminInput): Promise<{ uuid: string }> {
-  return apiRequest<{ uuid: string }>("/admin/admins", { method: "POST", body: payload })
+/**
+ * No password field — the backend creates the account with an unusable random password and emails a password-reset link so the invitee sets their own.
+ * If the email already belongs to an active worker, that account gets the admin role alongside `worker` instead (`promoted: true`) and keeps its password.
+ */
+function create(payload: CreateAdminInput): Promise<{ uuid: string; promoted: boolean }> {
+  return apiRequest<{ uuid: string; promoted: boolean }>("/admin/admins", { method: "POST", body: payload })
 }
 
 function assignRole(uuid: string, role: AdminRole): Promise<{ uuid: string; role: string }> {

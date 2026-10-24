@@ -15,9 +15,14 @@ import {
 import { motion, AnimatePresence } from 'framer-motion';
 import { adminUserApi, type AdminUser, type AdminRole, ADMIN_ROLES } from '../lib/api/adminUser';
 import { ApiError } from '../lib/apiClient';
+import { toast } from '@/lib/ToastManager';
 
 function errorMessage(err: unknown): string {
-  if (err instanceof ApiError) return err.message;
+  if (err instanceof ApiError) {
+    // 422s carry the generic "given data was invalid" — surface the first field-level reason instead.
+    const firstFieldError = err.errors ? Object.values(err.errors)[0]?.[0] : undefined;
+    return firstFieldError ?? err.message;
+  }
   return 'Something went wrong. Please try again.';
 }
 
@@ -79,12 +84,20 @@ export default function AdminsPage() {
 
     setInviteSaving(true);
     try {
-      await adminUserApi.create({
+      const result = await adminUserApi.create({
         email: email.trim(),
         first_name: firstName.trim(),
         last_name: lastName.trim(),
         role,
       });
+
+      if (result.promoted) {
+        toast.success('Existing worker made an admin', {
+          description: `${email.trim()} can now sign in here with their existing TaskPadi password, and can still use the worker app.`,
+        });
+      } else {
+        toast.success('Invite sent', { description: `A password-setup email was sent to ${email.trim()}.` });
+      }
 
       setIsInviteOpen(false);
       setEmail('');
@@ -285,6 +298,9 @@ export default function AdminsPage() {
                       <div className="min-w-0">
                         <h3 className="font-heading font-bold text-base text-foreground truncate">{admin.full_name}</h3>
                         <span className="text-xs text-muted-foreground font-mono block truncate">{admin.email}</span>
+                        {admin.is_worker && (
+                          <span className="inline-block mt-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-primary/10 text-primary">Also a worker</span>
+                        )}
                       </div>
                     </div>
                     <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${admin.status === 'ACTIVE' ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400' : 'bg-muted text-muted-foreground'}`}>
@@ -342,7 +358,12 @@ export default function AdminsPage() {
               <tbody className="divide-y divide-border/20 text-xs sm:text-sm">
                 {filteredAdmins.map((admin) => (
                   <tr key={admin.uuid} className="hover:bg-muted/30 transition-all">
-                    <td className="p-4 font-bold text-foreground">{admin.full_name}</td>
+                    <td className="p-4 font-bold text-foreground">
+                      {admin.full_name}
+                      {admin.is_worker && (
+                        <span className="ml-2 text-[10px] font-bold px-2 py-0.5 rounded-full bg-primary/10 text-primary">Also a worker</span>
+                      )}
+                    </td>
                     <td className="p-4 font-mono text-muted-foreground">{admin.email}</td>
                     <td className="p-4">
                       <select
@@ -462,6 +483,7 @@ export default function AdminsPage() {
 
                 <p className="text-xs text-muted-foreground bg-muted/20 rounded-xl p-3">
                   No password is set here — the invitee gets a password-reset email and chooses their own on first sign-in.
+                  If the email already belongs to a worker, that same account becomes an admin too — same password, and it can still use the worker app.
                 </p>
 
                 {inviteError && <div className="text-xs font-bold text-rose-500">{inviteError}</div>}
