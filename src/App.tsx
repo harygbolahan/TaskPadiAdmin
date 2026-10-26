@@ -3,8 +3,6 @@ import { Routes, Route, Navigate, useNavigate } from 'react-router-dom';
 import {
   Search,
   Bell,
-  Sun,
-  Moon,
   Zap,
   Menu
 } from 'lucide-react';
@@ -75,9 +73,6 @@ export default function App() {
   const goToTab = (tab: string) => navigate(pathForTab(tab));
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState<boolean>(false);
 
-  // Dark/Light Mode
-  const [darkMode, setDarkMode] = useState(false);
-
   // Command palette search
   const [globalSearch, setGlobalSearch] = useState('');
   const [showSearchResults, setShowSearchResults] = useState(false);
@@ -94,26 +89,6 @@ export default function App() {
     { id: '3', msg: 'Sponsor Pepsi top-up deposit invoice completed: ₦250,000', read: true }
   ]);
   const [showNotifications, setShowNotifications] = useState(false);
-
-  // Keyboard shortcut listener for Dark Mode toggling (Press 'd')
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'd' && e.target instanceof HTMLBodyElement) {
-        setDarkMode(prev => !prev);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
-
-  // Update HTML class when dark mode changes
-  useEffect(() => {
-    if (darkMode) {
-      document.documentElement.classList.add('dark');
-    } else {
-      document.documentElement.classList.remove('dark');
-    }
-  }, [darkMode]);
 
   // ==========================================
   // State Initialization from Mock Data
@@ -306,15 +281,6 @@ export default function App() {
             
 
         
-
-            {/* Dark mode toggle */}
-            <button
-              onClick={() => setDarkMode(!darkMode)}
-              className="p-2.5 hover:bg-muted text-muted-foreground hover:text-foreground rounded-xl transition-all"
-              title="Toggle theme (Press 'd')"
-            >
-              {darkMode ? <Sun className="size-4.5 text-amber-500" /> : <Moon className="size-4.5" />}
-            </button>
 
             {/* Notifications panel drawer */}
             <div className="relative">
