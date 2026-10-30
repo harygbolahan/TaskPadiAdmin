@@ -59,6 +59,8 @@ export default function AnnouncementsManager({ onAddAuditLog }: AnnouncementsMan
 
   const [titleText, setTitleText] = useState('');
   const [bodyText, setBodyText] = useState('');
+  const [actionUrl, setActionUrl] = useState('');
+  const [actionLabel, setActionLabel] = useState('');
   const [channels, setChannels] = useState<BroadcastChannel[]>(['IN_APP']);
   const [sendNow, setSendNow] = useState(true);
   const [isPopup, setIsPopup] = useState(false);
@@ -93,11 +95,18 @@ export default function AnnouncementsManager({ onAddAuditLog }: AnnouncementsMan
     if (!bodyText.trim()) return setCreatorError('Announcement message text is required');
     if (channels.length === 0) return setCreatorError('Select at least one delivery channel');
 
+    const trimmedUrl = actionUrl.trim();
+    if (trimmedUrl && !/^https?:\/\/\S+$/i.test(trimmedUrl)) {
+      return setCreatorError('Link must be a full URL starting with http:// or https://');
+    }
+
     setCreatorSaving(true);
     try {
       await broadcastsApi.compose({
         title: titleText.trim(),
         body: bodyText.trim(),
+        ...(trimmedUrl ? { action_url: trimmedUrl } : {}),
+        ...(trimmedUrl && actionLabel.trim() ? { action_label: actionLabel.trim() } : {}),
         channels,
         send_now: sendNow,
         is_popup: isPopup,
@@ -118,6 +127,8 @@ export default function AnnouncementsManager({ onAddAuditLog }: AnnouncementsMan
       setIsCreatorOpen(false);
       setTitleText('');
       setBodyText('');
+      setActionUrl('');
+      setActionLabel('');
       setChannels(['IN_APP']);
       setSendNow(true);
       setIsPopup(false);
@@ -474,6 +485,31 @@ export default function AnnouncementsManager({ onAddAuditLog }: AnnouncementsMan
                     onChange={(e) => setBodyText(e.target.value)}
                     className="w-full p-3 rounded-xl text-xs sm:text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none resize-none"
                   />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="sm:col-span-2">
+                    <label className="text-xs font-bold text-muted-foreground uppercase block mb-1">Link URL (optional)</label>
+                    <input
+                      type="url"
+                      placeholder="https://t.me/yourchannel"
+                      value={actionUrl}
+                      onChange={(e) => setActionUrl(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-xl text-xs sm:text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-muted-foreground uppercase block mb-1">Button Text</label>
+                    <input
+                      type="text"
+                      maxLength={40}
+                      placeholder="Open link"
+                      value={actionLabel}
+                      onChange={(e) => setActionLabel(e.target.value)}
+                      disabled={!actionUrl.trim()}
+                      className="w-full px-3.5 py-2.5 rounded-xl text-xs sm:text-sm bg-muted/40 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/45 border-none disabled:opacity-50"
+                    />
+                  </div>
                 </div>
 
                 <div>

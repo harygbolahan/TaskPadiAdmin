@@ -25,6 +25,8 @@ export interface Broadcast {
 export interface ComposeBroadcastPayload {
   title: string
   body: string
+  action_url?: string
+  action_label?: string
   channels: BroadcastChannel[]
   scheduled_at?: string
   send_now?: boolean

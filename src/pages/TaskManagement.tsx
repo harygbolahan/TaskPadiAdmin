@@ -11,8 +11,6 @@ import {
   Link2,
   X,
   Loader2,
-  ChevronLeft,
-  ChevronRight,
   CheckCircle2,
   LayoutGrid,
   List,
@@ -32,6 +30,7 @@ import { taskApi, type TaskListItem, type TaskDetail, type TaskType, type TaskSt
 import { taskCategoryApi, type TaskCategory } from '../lib/api/taskCategory';
 import { taskTypeApi, type TaskType as TaskTypeConfig } from '../lib/api/taskType';
 import { ConfirmDeleteModal } from '../components/ConfirmDeleteModal';
+import { Pagination } from '@/components/Pagination';
 
 interface TaskManagementProps {
   onAddAuditLog: (log: AuditLog) => void;
@@ -919,30 +918,7 @@ export default function TaskManagement({ onAddAuditLog }: TaskManagementProps) {
       )}
 
       {/* Pagination Footer */}
-      {pageInfo && pageInfo.lastPage > 1 && (
-        <div className="bg-card rounded-2xl p-4 shadow-sm border border-border/40 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs sm:text-sm">
-          <span className="text-muted-foreground text-center sm:text-left">
-            Showing Page <strong className="text-foreground">{pageInfo.currentPage}</strong> of <strong className="text-foreground">{pageInfo.lastPage}</strong> —{' '}
-            <strong className="text-foreground">{pageInfo.total}</strong> total tasks
-          </span>
-          <div className="flex gap-2">
-            <button
-              disabled={page === 1}
-              onClick={() => setPage((p) => p - 1)}
-              className="bg-muted hover:bg-muted/80 text-foreground rounded-xl px-3.5 py-2 disabled:opacity-40 disabled:hover:bg-muted font-bold transition-all border-none cursor-pointer flex items-center gap-1"
-            >
-              <ChevronLeft className="size-4" /> Previous
-            </button>
-            <button
-              disabled={page === pageInfo.lastPage}
-              onClick={() => setPage((p) => p + 1)}
-              className="bg-muted hover:bg-muted/80 text-foreground rounded-xl px-3.5 py-2 disabled:opacity-40 disabled:hover:bg-muted font-bold transition-all border-none cursor-pointer flex items-center gap-1"
-            >
-              Next <ChevronRight className="size-4" />
-            </button>
-          </div>
-        </div>
-      )}
+      <Pagination pageInfo={pageInfo} page={page} onPageChange={setPage} label="tasks" />
 
       {/* Create Task Campaign Drawer */}
       <AnimatePresence>

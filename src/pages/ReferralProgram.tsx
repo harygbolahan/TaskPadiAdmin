@@ -4,8 +4,6 @@ import {
   Loader2,
   Undo2,
   Ban,
-  ChevronLeft,
-  ChevronRight,
   GitMerge,
   CheckCircle2,
   Clock,
@@ -17,7 +15,8 @@ import {
 import { motion, AnimatePresence } from 'framer-motion';
 import type { AuditLog } from '../types/admin';
 import { ApiError } from '../lib/apiClient';
-import { referralApi, type Referral, type ReferralStatus, type PageInfo } from '../lib/api/referral';
+import { referralApi, type Referral, type ReferralStatus, type PageInfo } from '../lib/api/referral';
+import { Pagination } from '@/components/Pagination';
 
 interface ReferralProgramProps {
   onAddAuditLog: (log: AuditLog) => void;
@@ -605,30 +604,7 @@ export default function ReferralProgram({ onAddAuditLog }: ReferralProgramProps)
       </AnimatePresence>
 
       {/* Pagination Footer */}
-      {pageInfo && pageInfo.lastPage > 1 && (
-        <div className="bg-card rounded-2xl p-4 shadow-sm border border-border/40 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs sm:text-sm">
-          <span className="text-muted-foreground text-center sm:text-left">
-            Showing Page <strong className="text-foreground">{pageInfo.currentPage}</strong> of <strong className="text-foreground">{pageInfo.lastPage}</strong> —{' '}
-            <strong className="text-foreground">{pageInfo.total}</strong> total referrals
-          </span>
-          <div className="flex gap-2">
-            <button
-              disabled={page === 1}
-              onClick={() => setPage((p) => p - 1)}
-              className="bg-muted hover:bg-muted/80 text-foreground rounded-xl px-3.5 py-2 disabled:opacity-40 disabled:hover:bg-muted font-bold transition-all border-none cursor-pointer flex items-center gap-1"
-            >
-              <ChevronLeft className="size-4" /> Previous
-            </button>
-            <button
-              disabled={page === pageInfo.lastPage}
-              onClick={() => setPage((p) => p + 1)}
-              className="bg-muted hover:bg-muted/80 text-foreground rounded-xl px-3.5 py-2 disabled:opacity-40 disabled:hover:bg-muted font-bold transition-all border-none cursor-pointer flex items-center gap-1"
-            >
-              Next <ChevronRight className="size-4" />
-            </button>
-          </div>
-        </div>
-      )}
+      <Pagination pageInfo={pageInfo} page={page} onPageChange={setPage} label="referrals" />
     </div>
   );
 }

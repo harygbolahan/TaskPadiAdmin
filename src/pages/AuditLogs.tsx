@@ -3,15 +3,14 @@ import {
   Terminal,
   Search,
   X,
-  ChevronLeft,
-  ChevronRight,
   ChevronDown,
   Loader2,
   ShieldCheck,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ApiError } from '../lib/apiClient';
-import { auditLogApi, type AuditLogEntry, type PageInfo } from '../lib/api/auditLog';
+import { auditLogApi, type AuditLogEntry, type PageInfo } from '../lib/api/auditLog';
+import { Pagination } from '@/components/Pagination';
 
 function errorMessage(err: unknown): string {
   if (err instanceof ApiError) return err.message;
@@ -266,30 +265,7 @@ export default function AuditLogs() {
       )}
 
       {/* Pagination Footer */}
-      {pageInfo && pageInfo.lastPage > 1 && (
-        <div className="bg-card rounded-2xl p-4 shadow-sm border border-border/40 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs sm:text-sm">
-          <span className="text-muted-foreground text-center sm:text-left">
-            Showing Page <strong className="text-foreground">{pageInfo.currentPage}</strong> of <strong className="text-foreground">{pageInfo.lastPage}</strong> —{' '}
-            <strong className="text-foreground">{pageInfo.total}</strong> total audit events
-          </span>
-          <div className="flex gap-2">
-            <button
-              disabled={page === 1}
-              onClick={() => setPage((p) => p - 1)}
-              className="bg-muted hover:bg-muted/80 text-foreground rounded-xl px-3.5 py-2 disabled:opacity-40 disabled:hover:bg-muted font-bold transition-all border-none cursor-pointer flex items-center gap-1"
-            >
-              <ChevronLeft className="size-4" /> Previous
-            </button>
-            <button
-              disabled={page === pageInfo.lastPage}
-              onClick={() => setPage((p) => p + 1)}
-              className="bg-muted hover:bg-muted/80 text-foreground rounded-xl px-3.5 py-2 disabled:opacity-40 disabled:hover:bg-muted font-bold transition-all border-none cursor-pointer flex items-center gap-1"
-            >
-              Next <ChevronRight className="size-4" />
-            </button>
-          </div>
-        </div>
-      )}
+      <Pagination pageInfo={pageInfo} page={page} onPageChange={setPage} label="audit events" />
     </div>
   );
 }
